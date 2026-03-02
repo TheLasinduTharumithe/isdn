@@ -4,11 +4,23 @@ import { auth, db } from "@/lib/firebase";
 import { doc, getDoc } from "firebase/firestore";
 import type { Role, UserDoc } from "@/types";
 
+const VALID_ROLES: Role[] = ["customer", "rdc", "logistics", "ho"];
+
+function isRole(v: unknown): v is Role {
+    return VALID_ROLES.includes(v as Role);
+}
+
 /**
  * Returns the currently authenticated Firebase user.
+ * ✅ SSR-safe: auth can be null on server/prerender.
  * Throws an error if not authenticated.
  */
 export function requireAuth() {
+    // If called on server/prerender, auth is null (by design)
+    if (!auth) {
+        throw new Error("Auth is not available on server. Call requireAuth() in a client component only.");
+    }
+
     const user = auth.currentUser;
     if (!user) {
         throw new Error("Not authenticated");
@@ -18,25 +30,24 @@ export function requireAuth() {
 
 /**
  * Fetch full user document from Firestore by uid.
- * ✅ Handles missing doc + missing role safely.
+ * ✅ Handles missing doc + missing/invalid role safely.
  */
 export async function getUserDoc(uid: string): Promise<UserDoc | null> {
     try {
+        if (!uid?.trim()) return null;
+
         const snap = await getDoc(doc(db, "users", uid));
         if (!snap.exists()) return null;
 
         const data = snap.data() as Partial<UserDoc>;
-
-        // Ensure role exists and is valid (prevents redirect failures)
-        const role = data.role as Role | undefined;
-        const validRoles: Role[] = ["customer", "rdc", "logistics", "ho"];
+        const role = isRole(data.role) ? data.role : ("customer" as Role);
 
         return {
             id: snap.id,
             ...(data as UserDoc),
-            role: validRoles.includes(role as Role) ? (role as Role) : ("customer" as Role),
+            role,
         };
-    } catch (e) {
+    } catch {
         // If Firestore rules block read or network fails, return null
         return null;
     }
