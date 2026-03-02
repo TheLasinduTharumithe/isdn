@@ -1,26 +1,226 @@
+/* src/app/globals.css */
+
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+/* Leaflet (keep) */
+@import "leaflet/dist/leaflet.css";
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
+/* -------------------------------------------------------
+   Base
+------------------------------------------------------- */
+@layer base {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    color-scheme: dark;
+
+    /* Brand + surface tokens (tweak once, used everywhere) */
+    --bg-0: #020617; /* deep navy */
+    --bg-1: #000000; /* black */
+    --text-0: #f8fafc; /* near-white */
+    --text-1: rgba(248, 250, 252, 0.78);
+    --muted: rgba(148, 163, 184, 0.85);
+
+    --card: rgba(255, 255, 255, 0.06);
+    --card-border: rgba(255, 255, 255, 0.10);
+
+    --ring: rgba(34, 211, 238, 0.42); /* cyan ring */
+    --cyan: rgba(34, 211, 238, 0.18);
+    --cyan-border: rgba(103, 232, 249, 0.26);
+
+    --danger: rgba(244, 63, 94, 0.18);
+    --danger-border: rgba(253, 164, 175, 0.26);
+
+    --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  }
+
+  html,
+  body {
+    height: 100%;
+  }
+
+  body {
+    min-height: 100%;
+    margin: 0;
+    color: var(--text-0);
+    background:
+            radial-gradient(1200px 600px at 10% 0%, rgba(34, 211, 238, 0.12), transparent 60%),
+            radial-gradient(900px 500px at 90% 10%, rgba(99, 102, 241, 0.12), transparent 55%),
+            radial-gradient(900px 600px at 50% 100%, rgba(16, 185, 129, 0.08), transparent 60%),
+            linear-gradient(to bottom, var(--bg-0), var(--bg-1));
+    text-rendering: optimizeLegibility;
+
+    /* Text smoothing */
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* Global focus-visible */
+  :where(a, button, input, textarea, select, summary, [role="button"], [tabindex]):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  /* Reduced motion support */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/* -------------------------------------------------------
+   Reusable utility classes (app-wide)
+------------------------------------------------------- */
+@layer components {
+  /* Card */
+  .card {
+    border-radius: 1.25rem; /* ~rounded-2xl */
+    border: 1px solid var(--card-border);
+    background: var(--card);
+    box-shadow: var(--shadow);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+  }
+
+  /* Buttons */
+  .btn-primary,
+  .btn-outline,
+  .btn-danger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.55rem 1rem;
+    border-radius: 0.9rem;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    font-weight: 600;
+    user-select: none;
+    transition:
+            transform 120ms ease,
+            background-color 160ms ease,
+            border-color 160ms ease,
+            box-shadow 160ms ease,
+            color 160ms ease,
+            opacity 160ms ease;
+  }
+
+  .btn-primary {
+    color: var(--text-0);
+    background: var(--cyan);
+    border: 1px solid var(--cyan-border);
+  }
+  .btn-primary:hover {
+    background: rgba(34, 211, 238, 0.22);
+    border-color: rgba(103, 232, 249, 0.34);
+  }
+
+  .btn-outline {
+    color: var(--text-0);
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+  }
+  .btn-outline:hover {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.20);
+  }
+
+  .btn-danger {
+    color: var(--text-0);
+    background: var(--danger);
+    border: 1px solid var(--danger-border);
+  }
+  .btn-danger:hover {
+    background: rgba(244, 63, 94, 0.22);
+    border-color: rgba(253, 164, 175, 0.34);
+  }
+
+  .btn-primary:active,
+  .btn-outline:active,
+  .btn-danger:active {
+    transform: scale(0.99);
+  }
+
+  /* Badge */
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.25rem 0.625rem;
+    border-radius: 9999px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-0);
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  /* Forms */
+  .label {
+    display: block;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    font-weight: 600;
+    color: rgba(248, 250, 252, 0.86);
+    margin-bottom: 0.375rem;
+  }
+
+  .input {
+    width: 100%;
+    border-radius: 0.9rem;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.06);
+    padding: 0.55rem 0.85rem;
+    color: var(--text-0);
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    transition:
+            border-color 160ms ease,
+            box-shadow 160ms ease,
+            background-color 160ms ease;
+  }
+
+  .input::placeholder {
+    color: rgba(148, 163, 184, 0.9);
+  }
+
+  .input:focus {
+    outline: none;
+    border-color: rgba(103, 232, 249, 0.35);
+    box-shadow: 0 0 0 3px var(--ring);
+    background: rgba(255, 255, 255, 0.07);
+  }
+
+  /* Optional: nicer disabled look */
+  :is(.btn-primary, .btn-outline, .btn-danger, .input):disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+}
+
+/* -------------------------------------------------------
+   Small helpers (optional)
+------------------------------------------------------- */
+@layer utilities {
+  .text-muted {
+    color: var(--muted);
+  }
+
+  .hairline {
+    border-color: rgba(255, 255, 255, 0.10);
+  }
+  html, body {
+    cursor: none;
+  }
+  a, button, input, select, textarea {
+    cursor: none;
+  }
+  html, body { cursor: none; }
+  a, button, input, select, textarea { cursor: none; }
 }

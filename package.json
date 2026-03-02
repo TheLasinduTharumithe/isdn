@@ -9,12 +9,21 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "avatar64": "^1.1.0",
+    "firebase": "^12.10.0",
+    "framer-motion": "^12.34.3",
+    "kbar": "^0.1.0-beta.48",
+    "leaflet": "^1.9.4",
+    "lucide-react": "^0.576.0",
     "next": "16.1.6",
     "react": "19.2.3",
-    "react-dom": "19.2.3"
+    "react-dom": "19.2.3",
+    "react-leaflet": "^5.0.0",
+    "sonner": "^2.0.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
+    "@types/leaflet": "^1.9.21",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
