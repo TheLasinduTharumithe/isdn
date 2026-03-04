@@ -1,3 +1,4 @@
+// src/app/login/page.tsx
 "use client";
 
 import * as React from "react";
@@ -74,10 +75,22 @@ function cxInput(hasError: boolean) {
 function GoogleMark(props: React.SVGProps<SVGSVGElement>) {
     return (
         <svg viewBox="0 0 48 48" aria-hidden="true" {...props}>
-            <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.8 32.7 29.3 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.2 6.2 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.2-.1-2.3-.4-3.5z" />
-            <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.2 19 12 24 12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.2 6.2 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
-            <path fill="#4CAF50" d="M24 44c5.2 0 10-2 13.6-5.2l-6.3-5.2C29.4 35 26.8 36 24 36c-5.3 0-9.8-3.4-11.3-8.1l-6.6 5.1C9.4 39.7 16.1 44 24 44z" />
-            <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.7 2.1-2.1 3.9-4 5.1l.1.1 6.3 5.2C39.9 36.4 44 31.7 44 24c0-1.2-.1-2.3-.4-3.5z" />
+            <path
+                fill="#FFC107"
+                d="M43.6 20.5H42V20H24v8h11.3C33.8 32.7 29.3 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.2 6.2 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.2-.1-2.3-.4-3.5z"
+            />
+            <path
+                fill="#FF3D00"
+                d="M6.3 14.7l6.6 4.8C14.7 15.2 19 12 24 12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.2 6.2 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"
+            />
+            <path
+                fill="#4CAF50"
+                d="M24 44c5.2 0 10-2 13.6-5.2l-6.3-5.2C29.4 35 26.8 36 24 36c-5.3 0-9.8-3.4-11.3-8.1l-6.6 5.1C9.4 39.7 16.1 44 24 44z"
+            />
+            <path
+                fill="#1976D2"
+                d="M43.6 20.5H42V20H24v8h11.3c-.7 2.1-2.1 3.9-4 5.1l.1.1 6.3 5.2C39.9 36.4 44 31.7 44 24c0-1.2-.1-2.3-.4-3.5z"
+            />
         </svg>
     );
 }
@@ -133,6 +146,12 @@ function ErrorBanner({ message }: { message: string }) {
             </div>
         </motion.div>
     );
+}
+
+/** ✅ Fix for build error: auth is typed as Auth | null in your project */
+function requireAuth() {
+    if (!auth) throw new Error("Firebase Auth is not initialized. Please refresh and try again.");
+    return auth;
 }
 
 export default function LoginPage() {
@@ -191,10 +210,15 @@ export default function LoginPage() {
             setError("Please enter a valid email address.");
             return;
         }
+        if (password.trim().length < 6) {
+            setError("Password must be at least 6 characters.");
+            return;
+        }
 
         setLoading(true);
         try {
-            const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+            const a = requireAuth();
+            const cred = await signInWithEmailAndPassword(a, email.trim(), password);
             await redirectFromProfile(cred.user.uid);
         } catch (err: any) {
             setError(parseAuthError(err));
@@ -207,10 +231,11 @@ export default function LoginPage() {
         setError(null);
         setGoogleLoading(true);
         try {
+            const a = requireAuth();
             const provider = new GoogleAuthProvider();
             provider.setCustomParameters({ prompt: "select_account" });
 
-            const cred = await signInWithPopup(auth, provider);
+            const cred = await signInWithPopup(a, provider);
             await redirectFromProfile(cred.user.uid);
         } catch (err: any) {
             setError(parseAuthError(err));
@@ -303,12 +328,7 @@ export default function LoginPage() {
 
                 {/* Form */}
                 <motion.form variants={fadeUp} onSubmit={onSubmit} className="relative space-y-4">
-                    <Field
-                        label="Email"
-                        hint="Use the email you registered with."
-                        error={emailErr}
-                        icon={AtSign}
-                    >
+                    <Field label="Email" hint="Use the email you registered with." error={emailErr} icon={AtSign}>
                         <input
                             id="email"
                             type="email"

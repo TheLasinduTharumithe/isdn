@@ -121,6 +121,13 @@ export default function RdcTransfersPage() {
     const [success, setSuccess] = React.useState<string | null>(null);
 
     React.useEffect(() => {
+        if (!auth) {
+            setUid(null);
+            setSourceRdcId(null);
+            setLoadingUser(false);
+            return;
+        }
+
         const unsub = onAuthStateChanged(auth, async (u) => {
             setUid(u?.uid ?? null);
 
@@ -133,6 +140,9 @@ export default function RdcTransfersPage() {
             try {
                 const user = await getUserDoc(u.uid);
                 setSourceRdcId(user?.rdcId ?? null);
+            } catch (err) {
+                console.error("Failed to load user:", err);
+                setSourceRdcId(null);
             } finally {
                 setLoadingUser(false);
             }

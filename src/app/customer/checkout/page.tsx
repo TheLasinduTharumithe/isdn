@@ -75,7 +75,6 @@ function readCart(): CartItem[] {
         const parsed = JSON.parse(raw);
 
         if (!Array.isArray(parsed)) return [];
-        // light validation
         return parsed
             .map((x: any) => ({
                 productId: String(x?.productId ?? ""),
@@ -191,17 +190,15 @@ function ErrorBanner({ message }: { message: string }) {
     );
 }
 
-/* ---------------- Leaflet Map ----------------
-   - dynamic import (ssr:false)
-   - explicit icons
-   - safe recenter
------------------------------------------------- */
+/* ---------------- Leaflet Map (dynamic) ---------------- */
 const DeliveryMap = dynamic<DeliveryMapProps>(
     async () => {
-        const React = await import("react");
-        const { MapContainer, TileLayer, Marker, Popup, useMap, useMapEvents } =
-            await import("react-leaflet");
-        const L = await import("leaflet");
+        const { useEffect } = await import("react");
+        const { MapContainer, TileLayer, Marker, Popup, useMap, useMapEvents } = await import("react-leaflet");
+
+        // ✅ leafet ESM-safe import
+        const LeafletMod: any = await import("leaflet");
+        const L = LeafletMod?.default ?? LeafletMod;
 
         const DefaultIcon = new L.Icon({
             iconRetinaUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png",
@@ -229,7 +226,7 @@ const DeliveryMap = dynamic<DeliveryMapProps>(
 
         function ClickToSet({ onPick }: { onPick: (p: LatLng) => void }) {
             useMapEvents({
-                click(e) {
+                click(e: any) {
                     onPick({ lat: e.latlng.lat, lng: e.latlng.lng });
                 },
             });
@@ -238,7 +235,7 @@ const DeliveryMap = dynamic<DeliveryMapProps>(
 
         function Recenter({ center }: { center: LatLng }) {
             const map = useMap();
-            React.useEffect(() => {
+            useEffect(() => {
                 if (!map) return;
                 map.setView([center.lat, center.lng], map.getZoom(), { animate: true });
                 // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -388,6 +385,12 @@ export default function CustomerCheckoutPage() {
     const DEFAULT_RDC_ID = "west";
 
     React.useEffect(() => {
+        // ✅ FIX: auth can be null in your setup, guard it
+        if (!auth) {
+            setUid(null);
+            return;
+        }
+
         const unsub = onAuthStateChanged(auth, (u) => setUid(u?.uid ?? null));
         return () => unsub();
     }, []);
@@ -575,7 +578,9 @@ export default function CustomerCheckoutPage() {
                                         </div>
                                         <div>
                                             <h2 className="text-base font-semibold text-white/90">Delivery Address</h2>
-                                            <p className="mt-1 text-sm text-white/55">Add a clear address and (optional) pin for accuracy.</p>
+                                            <p className="mt-1 text-sm text-white/55">
+                                                Add a clear address and (optional) pin for accuracy.
+                                            </p>
                                         </div>
                                     </div>
 
@@ -713,7 +718,9 @@ export default function CustomerCheckoutPage() {
                                         </div>
                                     </div>
 
-                                    <p className="mt-3 text-xs text-white/45">By continuing, you agree to our delivery and order policies.</p>
+                                    <p className="mt-3 text-xs text-white/45">
+                                        By continuing, you agree to our delivery and order policies.
+                                    </p>
                                 </GlassCard>
                             </motion.div>
                         </div>

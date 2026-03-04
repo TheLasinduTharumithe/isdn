@@ -3,7 +3,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { onAuthStateChanged } from "firebase/auth";
 
 import { motion, AnimatePresence } from "framer-motion";
@@ -15,7 +15,6 @@ import {
     ClipboardList,
     CreditCard,
     Eye,
-    Loader2,
     MapPin,
     PackageCheck,
     Receipt,
@@ -81,13 +80,7 @@ const stagger = {
 
 /* ---------------- UI Primitives (inline) ---------------- */
 
-function GlassCard({
-                       className,
-                       children,
-                   }: {
-    className?: string;
-    children: React.ReactNode;
-}) {
+function GlassCard({ className, children }: { className?: string; children: React.ReactNode }) {
     return (
         <div
             className={cx(
@@ -208,7 +201,6 @@ function Stepper({ status }: { status?: string }) {
         { key: "DELIVERED", label: "Delivered", icon: PackageCheck },
     ];
 
-    // cancel overrides
     const cancelled = s === "CANCELLED";
     const orderIndex = (k: string) => steps.findIndex((x) => x.key === k);
     const currentIdx = cancelled ? -1 : Math.max(0, orderIndex(s));
@@ -232,6 +224,7 @@ function Stepper({ status }: { status?: string }) {
                     const Icon = st.icon;
                     const done = !cancelled && idx < currentIdx;
                     const active = !cancelled && idx === currentIdx;
+
                     return (
                         <div key={st.key} className="flex items-center gap-3">
                             <div
@@ -248,24 +241,22 @@ function Stepper({ status }: { status?: string }) {
                             </div>
 
                             <div className="min-w-0 flex-1">
-                                <p className={cx("text-sm font-semibold", active ? "text-white" : "text-white/85")}>
-                                    {st.label}
-                                </p>
+                                <p className={cx("text-sm font-semibold", active ? "text-white" : "text-white/85")}>{st.label}</p>
                                 <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-white/10">
                                     <div
                                         className={cx(
                                             "h-full rounded-full transition-all duration-500",
-                                            active
-                                                ? "w-2/3 bg-cyan-400/70"
-                                                : done
-                                                    ? "w-full bg-emerald-400/60"
-                                                    : "w-0 bg-white/10"
+                                            active ? "w-2/3 bg-cyan-400/70" : done ? "w-full bg-emerald-400/60" : "w-0 bg-white/10"
                                         )}
                                     />
                                 </div>
                             </div>
 
-                            {done ? <BadgeCheck className="h-5 w-5 text-emerald-200" /> : active ? <Sparkles className="h-5 w-5 text-cyan-200" /> : null}
+                            {done ? (
+                                <BadgeCheck className="h-5 w-5 text-emerald-200" />
+                            ) : active ? (
+                                <Sparkles className="h-5 w-5 text-cyan-200" />
+                            ) : null}
                         </div>
                     );
                 })}
@@ -278,7 +269,6 @@ function Stepper({ status }: { status?: string }) {
 
 export default function CustomerOrderDetailsPage() {
     const params = useParams();
-    const router = useRouter();
 
     const orderId = React.useMemo(() => normalizeParam((params as any)?.id), [params]);
 
@@ -291,11 +281,19 @@ export default function CustomerOrderDetailsPage() {
     const [order, setOrder] = React.useState<Order | null>(null);
     const [payment, setPayment] = React.useState<PaymentRecord | null>(null);
 
+    // ✅ FIX: auth can be null in SSR/build
     React.useEffect(() => {
+        if (!auth) {
+            setUid(null);
+            setAuthLoading(false);
+            return;
+        }
+
         const unsub = onAuthStateChanged(auth, (u) => {
             setUid(u?.uid ?? null);
             setAuthLoading(false);
         });
+
         return () => unsub();
     }, []);
 
@@ -331,8 +329,7 @@ export default function CustomerOrderDetailsPage() {
                     return;
                 }
 
-                // Extra safety (rules should enforce this, but keep UX clean)
-                if (String(o.customerId) !== String(currentUid)) {
+                if (String((o as any).customerId) !== String(currentUid)) {
                     setOrder(null);
                     setPayment(null);
                     setError("You don’t have permission to view this order.");
@@ -366,6 +363,7 @@ export default function CustomerOrderDetailsPage() {
     }, [authLoading, uid, load]);
 
     const hasPaid = payment?.status === "PAID";
+    const items = order?.items ?? []; // ✅ prevents crash if items undefined
 
     return (
         <ProtectedRoute allowRoles={["customer"]}>
@@ -532,7 +530,7 @@ export default function CustomerOrderDetailsPage() {
                                                     <MapPin className="mt-0.5 h-4 w-4 text-white/55" />
                                                     <div className="min-w-0">
                                                         <span className="font-medium text-white/80">Delivery address: </span>
-                                                        <span className="text-white/65 break-words">{order.deliveryAddress}</span>
+                                                        <span className="break-words text-white/65">{order.deliveryAddress}</span>
                                                     </div>
                                                 </div>
                                             ) : null}
@@ -540,9 +538,9 @@ export default function CustomerOrderDetailsPage() {
 
                                         <div className="text-right">
                                             <p className="text-xs font-semibold uppercase tracking-wide text-white/50">Total</p>
-                                            <p className="mt-1 text-2xl font-semibold text-white">{money(order.total)}</p>
+                                            <p className="mt-1 text-2xl font-semibold text-white">{money((order as any).total ?? 0)}</p>
                                             <p className="mt-1 text-xs text-white/45">
-                                                {order.items?.length ?? 0} item{(order.items?.length ?? 0) === 1 ? "" : "s"}
+                                                {items.length} item{items.length === 1 ? "" : "s"}
                                             </p>
                                         </div>
                                     </div>
@@ -592,7 +590,7 @@ export default function CustomerOrderDetailsPage() {
                                             <h2 className="text-sm font-semibold text-white/90">Items</h2>
                                             <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.05] px-3 py-1.5 text-xs font-semibold text-white/75">
                         <PackageCheck className="h-3.5 w-3.5" />
-                                                {order.items?.length ?? 0} items
+                                                {items.length} items
                       </span>
                                         </div>
 
@@ -609,26 +607,26 @@ export default function CustomerOrderDetailsPage() {
                                                     </thead>
 
                                                     <tbody className="divide-y divide-white/10">
-                                                    {order.items.map((it, idx) => (
+                                                    {items.map((it: any, idx: number) => (
                                                         <tr
                                                             key={idx}
                                                             className="text-white/85 hover:bg-white/[0.04] transition-colors motion-reduce:transition-none"
                                                         >
                                                             <td className="px-4 py-3">
                                                                 <div className="min-w-[220px]">
-                                                                    <p className="font-medium text-white/90">{it.name}</p>
-                                                                    {(it as any).productId ? (
+                                                                    <p className="font-medium text-white/90">{String(it?.name ?? "—")}</p>
+                                                                    {it?.productId ? (
                                                                         <p className="mt-0.5 inline-flex items-center gap-2 font-mono text-xs text-white/45">
                                                                             <span className="inline-block h-1.5 w-1.5 rounded-full bg-white/20" />
-                                                                            {String((it as any).productId)}
+                                                                            {String(it.productId)}
                                                                         </p>
                                                                     ) : null}
                                                                 </div>
                                                             </td>
-                                                            <td className="px-4 py-3 text-right text-white/75">{Number(it.qty)}</td>
-                                                            <td className="px-4 py-3 text-right text-white/75">{money(Number(it.unitPrice))}</td>
+                                                            <td className="px-4 py-3 text-right text-white/75">{Number(it?.qty ?? 0)}</td>
+                                                            <td className="px-4 py-3 text-right text-white/75">{money(Number(it?.unitPrice ?? 0))}</td>
                                                             <td className="px-4 py-3 text-right font-semibold text-white">
-                                                                {money(Number(it.unitPrice) * Number(it.qty))}
+                                                                {money(Number(it?.unitPrice ?? 0) * Number(it?.qty ?? 0))}
                                                             </td>
                                                         </tr>
                                                     ))}
@@ -638,7 +636,7 @@ export default function CustomerOrderDetailsPage() {
 
                                             <div className="flex items-center justify-between border-t border-white/10 px-4 py-3 text-sm">
                                                 <span className="text-white/60">Grand total</span>
-                                                <span className="font-semibold text-white">{money(order.total)}</span>
+                                                <span className="font-semibold text-white">{money((order as any).total ?? 0)}</span>
                                             </div>
                                         </div>
                                     </div>

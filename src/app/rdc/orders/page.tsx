@@ -384,7 +384,15 @@ export default function RdcOrdersPage() {
     const [confirmOrderId, setConfirmOrderId] = React.useState<string | null>(null);
 
     React.useEffect(() => {
-        const unsub = onAuthStateChanged(auth, (u) => setUid(u?.uid ?? null));
+        if (!auth) {
+            setUid(null);
+            return;
+        }
+
+        const unsub = onAuthStateChanged(auth, (u) => {
+            setUid(u?.uid ?? null);
+        });
+
         return () => unsub();
     }, []);
 

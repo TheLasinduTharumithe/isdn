@@ -5,14 +5,7 @@ import * as React from "react";
 import Link from "next/link";
 import { onAuthStateChanged } from "firebase/auth";
 import { motion } from "framer-motion";
-import {
-    Package,
-    ShoppingBag,
-    ArrowRight,
-    Sparkles,
-    MapPin,
-    Clock,
-} from "lucide-react";
+import { Package, ShoppingBag, ArrowRight, Sparkles, MapPin, Clock } from "lucide-react";
 
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { auth } from "@/lib/firebase";
@@ -42,13 +35,7 @@ const stagger = {
     show: { transition: { staggerChildren: 0.08, delayChildren: 0.05 } },
 };
 
-function GlassCard({
-                       className,
-                       children,
-                   }: {
-    className?: string;
-    children: React.ReactNode;
-}) {
+function GlassCard({ className, children }: { className?: string; children: React.ReactNode }) {
     return (
         <div
             className={cx(
@@ -57,7 +44,6 @@ function GlassCard({
                 className
             )}
         >
-            {/* subtle gradient glow */}
             <div className="pointer-events-none absolute -top-24 -right-24 h-64 w-64 rounded-full bg-cyan-500/10 blur-3xl" />
             <div className="pointer-events-none absolute -bottom-28 -left-28 h-72 w-72 rounded-full bg-indigo-500/10 blur-3xl" />
             {children}
@@ -129,12 +115,7 @@ function ActionCard({
 
 function LoadingSkeleton() {
     return (
-        <motion.div
-            variants={fadeUp}
-            className="grid gap-6 sm:grid-cols-2"
-            aria-busy="true"
-            aria-label="Loading dashboard"
-        >
+        <motion.div variants={fadeUp} className="grid gap-6 sm:grid-cols-2" aria-busy="true" aria-label="Loading dashboard">
             {[0, 1].map((i) => (
                 <GlassCard key={i} className="p-6 sm:p-7">
                     <div className="flex items-start gap-4">
@@ -157,22 +138,49 @@ export default function CustomerDashboardPage() {
     const [user, setUser] = React.useState<UserDoc | null>(null);
 
     React.useEffect(() => {
-        const unsub = onAuthStateChanged(auth, async (u) => {
-            if (!u) {
+        let alive = true;
+
+        // ✅ FIX: auth can be null during build/SSR in your setup
+        if (!auth) {
+            if (alive) {
                 setUser(null);
                 setLoading(false);
-                return;
             }
+            return () => {
+                alive = false;
+            };
+        }
 
-            const doc = await getUserDoc(u.uid);
-            setUser(doc);
-            setLoading(false);
+        const unsub = onAuthStateChanged(auth, async (u) => {
+            try {
+                if (!alive) return;
+
+                if (!u) {
+                    setUser(null);
+                    setLoading(false);
+                    return;
+                }
+
+                const doc = await getUserDoc(u.uid);
+                if (!alive) return;
+
+                setUser(doc);
+                setLoading(false);
+            } catch {
+                // ✅ don’t crash UI if Firestore fails
+                if (!alive) return;
+                setUser(null);
+                setLoading(false);
+            }
         });
 
-        return () => unsub();
+        return () => {
+            alive = false;
+            unsub();
+        };
     }, []);
 
-    const displayName = user?.name?.trim() || "Customer";
+    const displayName = (user?.name || "").trim() || "Customer";
 
     return (
         <ProtectedRoute allowRoles={["customer"]}>
@@ -184,12 +192,7 @@ export default function CustomerDashboardPage() {
                     <div className="absolute -bottom-32 right-10 h-[26rem] w-[26rem] rounded-full bg-indigo-500/10 blur-3xl" />
                 </div>
 
-                <motion.div
-                    initial="hidden"
-                    animate="show"
-                    variants={stagger}
-                    className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8"
-                >
+                <motion.div initial="hidden" animate="show" variants={stagger} className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8">
                     {/* Header */}
                     <motion.div variants={fadeUp}>
                         <GlassCard className="p-6 sm:p-7">
@@ -206,11 +209,10 @@ export default function CustomerDashboardPage() {
 
                                     <div>
                                         <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-                                            Welcome{displayName ? `, ${displayName}` : ""} 👋
+                                            Welcome, {displayName} 👋
                                         </h1>
                                         <p className="mt-1 text-sm text-white/70">
-                                            Manage your orders, browse products, and track deliveries in
-                                            one place.
+                                            Manage your orders, browse products, and track deliveries in one place.
                                         </p>
                                     </div>
                                 </div>
@@ -234,10 +236,7 @@ export default function CustomerDashboardPage() {
                         {loading ? (
                             <LoadingSkeleton />
                         ) : (
-                            <motion.div
-                                variants={stagger}
-                                className="grid gap-6 sm:grid-cols-2"
-                            >
+                            <motion.div variants={stagger} className="grid gap-6 sm:grid-cols-2">
                                 <ActionCard
                                     icon={<Package className="h-6 w-6" />}
                                     title="My Orders"
@@ -268,8 +267,7 @@ export default function CustomerDashboardPage() {
                     {/* Footer hint */}
                     <motion.div variants={fadeUp} className="mt-6">
                         <div className="text-xs text-white/55">
-                            Tip: Use <span className="text-white/75">My Orders</span> to track
-                            deliveries and see invoices.
+                            Tip: Use <span className="text-white/75">My Orders</span> to track deliveries and see invoices.
                         </div>
                     </motion.div>
                 </motion.div>

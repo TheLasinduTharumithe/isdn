@@ -183,9 +183,7 @@ function Banner({
                     ) : null}
                     <div className="space-y-1">
                         <p className={cx("text-sm font-semibold", titleColor)}>{title}</p>
-                        {message ? (
-                            <p className={cx("text-sm", messageColor)}>{message}</p>
-                        ) : null}
+                        {message ? <p className={cx("text-sm", messageColor)}>{message}</p> : null}
                     </div>
                 </div>
                 {action ? <div className="shrink-0">{action}</div> : null}
@@ -214,7 +212,11 @@ function StatChip({
 
 export default function CustomerOrdersPage() {
     const [uid, setUid] = React.useState<string | null>(null);
-    const [loading, setLoading] = React.useState(true);
+
+    // load states (separate auth + list loading for better UX)
+    const [authLoading, setAuthLoading] = React.useState(true);
+    const [loading, setLoading] = React.useState(false);
+
     const [error, setError] = React.useState<string | null>(null);
     const [orders, setOrders] = React.useState<Order[]>([]);
 
@@ -222,9 +224,18 @@ export default function CustomerOrdersPage() {
     const [q, setQ] = React.useState("");
 
     React.useEffect(() => {
+        // ✅ FIX: auth may be null in some setups / during build typing
+        if (!auth) {
+            setUid(null);
+            setAuthLoading(false);
+            return;
+        }
+
         const unsub = onAuthStateChanged(auth, (u) => {
             setUid(u?.uid ?? null);
+            setAuthLoading(false);
         });
+
         return () => unsub();
     }, []);
 
@@ -242,7 +253,15 @@ export default function CustomerOrdersPage() {
     }, []);
 
     React.useEffect(() => {
-        if (!uid) return;
+        if (authLoading) return;
+
+        if (!uid) {
+            // logged out / not ready -> clear list
+            setOrders([]);
+            setLoading(false);
+            return;
+        }
+
         let mounted = true;
 
         (async () => {
@@ -261,7 +280,7 @@ export default function CustomerOrdersPage() {
         return () => {
             mounted = false;
         };
-    }, [uid]);
+    }, [uid, authLoading]);
 
     const filtered = React.useMemo(() => {
         const needle = q.trim().toLowerCase();
@@ -273,17 +292,16 @@ export default function CustomerOrdersPage() {
 
     const stats = React.useMemo(() => {
         const total = orders.length;
-        const delivered = orders.filter((o) => normalizeStatus(o.status) === "DELIVERED")
-            .length;
+        const delivered = orders.filter((o) => normalizeStatus(o.status) === "DELIVERED").length;
         const inProgress = orders.filter((o) => {
             const s = normalizeStatus(o.status);
             return s !== "DELIVERED" && s !== "CANCELLED";
         }).length;
-
         const totalSpend = orders.reduce((sum, o) => sum + Number(o.total || 0), 0);
-
         return { total, delivered, inProgress, totalSpend };
     }, [orders]);
+
+    const showSkeletons = authLoading || loading;
 
     return (
         <ProtectedRoute allowRoles={["customer"]}>
@@ -319,26 +337,10 @@ export default function CustomerOrdersPage() {
                                     </p>
 
                                     <div className="mt-3 flex flex-wrap gap-2">
-                                        <StatChip
-                                            icon={<Receipt className="h-3.5 w-3.5" />}
-                                            label="Total"
-                                            value={stats.total}
-                                        />
-                                        <StatChip
-                                            icon={<CheckCircle2 className="h-3.5 w-3.5" />}
-                                            label="Delivered"
-                                            value={stats.delivered}
-                                        />
-                                        <StatChip
-                                            icon={<Truck className="h-3.5 w-3.5" />}
-                                            label="In progress"
-                                            value={stats.inProgress}
-                                        />
-                                        <StatChip
-                                            icon={<ShoppingBag className="h-3.5 w-3.5" />}
-                                            label="Spent"
-                                            value={money(stats.totalSpend)}
-                                        />
+                                        <StatChip icon={<Receipt className="h-3.5 w-3.5" />} label="Total" value={stats.total} />
+                                        <StatChip icon={<CheckCircle2 className="h-3.5 w-3.5" />} label="Delivered" value={stats.delivered} />
+                                        <StatChip icon={<Truck className="h-3.5 w-3.5" />} label="In progress" value={stats.inProgress} />
+                                        <StatChip icon={<ShoppingBag className="h-3.5 w-3.5" />} label="Spent" value={money(stats.totalSpend)} />
                                     </div>
                                 </div>
 
@@ -359,19 +361,17 @@ export default function CustomerOrdersPage() {
                                     <button
                                         type="button"
                                         onClick={() => uid && load(uid)}
-                                        disabled={loading || !uid}
+                                        disabled={showSkeletons || !uid}
                                         className={cx(
                                             "group inline-flex items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-semibold",
                                             "bg-cyan-500/90 text-slate-950 hover:bg-cyan-400",
                                             "border border-white/10 shadow-[0_12px_30px_-18px_rgba(34,211,238,0.9)]",
                                             "transition motion-reduce:transition-none",
-                                            (loading || !uid) && "cursor-not-allowed opacity-60 hover:bg-cyan-500/90"
+                                            (showSkeletons || !uid) && "cursor-not-allowed opacity-60 hover:bg-cyan-500/90"
                                         )}
                                     >
-                                        <RefreshCw
-                                            className={cx("h-4 w-4", loading && "animate-spin")}
-                                        />
-                                        {loading ? "Refreshing…" : "Refresh"}
+                                        <RefreshCw className={cx("h-4 w-4", showSkeletons && "animate-spin")} />
+                                        {showSkeletons ? "Refreshing…" : "Refresh"}
                                     </button>
                                 </div>
                             </div>
@@ -423,9 +423,7 @@ export default function CustomerOrdersPage() {
                                         </AnimatePresence>
                                     </div>
 
-                                    <p className="mt-1.5 text-xs text-white/45">
-                                        Client-side filter • Matches order id only.
-                                    </p>
+                                    <p className="mt-1.5 text-xs text-white/45">Client-side filter • Matches order id only.</p>
                                 </div>
 
                                 <div className="md:col-span-4">
@@ -448,36 +446,48 @@ export default function CustomerOrdersPage() {
                             <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-white/50">
                 <span>
                   Showing{" "}
-                    <span className="font-medium text-white/80">
-                    {filtered.length}
-                  </span>{" "}
+                    <span className="font-medium text-white/80">{filtered.length}</span>{" "}
                     {filtered.length === 1 ? "order" : "orders"}
                     {orders.length ? (
                         <>
                             {" "}
                             (out of{" "}
-                            <span className="font-medium text-white/80">
-                        {orders.length}
-                      </span>
-                            )
+                            <span className="font-medium text-white/80">{orders.length}</span>)
                         </>
                     ) : null}
                 </span>
-                                <span className="hidden sm:inline">
-                  Click an order to view details.
-                </span>
+                                <span className="hidden sm:inline">Click an order to view details.</span>
                             </div>
                         </GlassCard>
                     </motion.div>
 
+                    {/* Not logged in info (optional, but avoids confusion) */}
+                    <AnimatePresence>
+                        {!authLoading && !uid ? (
+                            <Banner
+                                tone="info"
+                                title="You are not signed in"
+                                message="Please sign in to view your orders."
+                                action={
+                                    <Link
+                                        href="/login"
+                                        className={cx(
+                                            "inline-flex items-center justify-center gap-2 rounded-2xl border px-4 py-2 text-sm font-semibold",
+                                            "border-white/10 bg-white/[0.06] text-white/90 hover:bg-white/[0.10]",
+                                            "transition motion-reduce:transition-none"
+                                        )}
+                                    >
+                                        Sign in <ArrowRight className="h-4 w-4" />
+                                    </Link>
+                                }
+                            />
+                        ) : null}
+                    </AnimatePresence>
+
                     {/* Error */}
                     <AnimatePresence>
                         {error ? (
-                            <motion.div
-                                initial={{ opacity: 0, y: 10 }}
-                                animate={{ opacity: 1, y: 0 }}
-                                exit={{ opacity: 0, y: 10 }}
-                            >
+                            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 10 }}>
                                 <Banner
                                     tone="error"
                                     title="Couldn’t load orders"
@@ -502,7 +512,7 @@ export default function CustomerOrdersPage() {
                     </AnimatePresence>
 
                     {/* Loading */}
-                    {loading ? (
+                    {showSkeletons ? (
                         <motion.div variants={fadeUp} className="mt-6 grid gap-4">
                             {Array.from({ length: 6 }).map((_, i) => (
                                 <SkeletonRow key={i} />
@@ -511,18 +521,14 @@ export default function CustomerOrdersPage() {
                     ) : null}
 
                     {/* Empty */}
-                    {!loading && !error && orders.length === 0 ? (
+                    {!showSkeletons && !error && uid && orders.length === 0 ? (
                         <motion.div variants={fadeUp} className="mt-6">
                             <GlassCard className="p-10 text-center">
                                 <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl border border-white/10 bg-white/[0.06] text-cyan-200">
                                     <Receipt className="h-7 w-7" />
                                 </div>
-                                <p className="mt-4 text-base font-semibold text-white/90">
-                                    You have no orders yet.
-                                </p>
-                                <p className="mt-2 text-sm text-white/60">
-                                    Browse products and place your first order.
-                                </p>
+                                <p className="mt-4 text-base font-semibold text-white/90">You have no orders yet.</p>
+                                <p className="mt-2 text-sm text-white/60">Browse products and place your first order.</p>
                                 <Link
                                     href="/customer/products"
                                     className={cx(
@@ -541,18 +547,14 @@ export default function CustomerOrdersPage() {
                     ) : null}
 
                     {/* Empty filtered */}
-                    {!loading && !error && orders.length > 0 && filtered.length === 0 ? (
+                    {!showSkeletons && !error && uid && orders.length > 0 && filtered.length === 0 ? (
                         <motion.div variants={fadeUp} className="mt-6">
                             <GlassCard className="p-10 text-center">
                                 <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl border border-white/10 bg-white/[0.06] text-white/80">
                                     <Search className="h-7 w-7" />
                                 </div>
-                                <p className="mt-4 text-base font-semibold text-white/90">
-                                    No matching orders.
-                                </p>
-                                <p className="mt-2 text-sm text-white/60">
-                                    Try a different order id or clear the search.
-                                </p>
+                                <p className="mt-4 text-base font-semibold text-white/90">No matching orders.</p>
+                                <p className="mt-2 text-sm text-white/60">Try a different order id or clear the search.</p>
                                 <button
                                     type="button"
                                     onClick={clearSearch}
@@ -570,17 +572,13 @@ export default function CustomerOrdersPage() {
                     ) : null}
 
                     {/* Table */}
-                    {!loading && !error && filtered.length > 0 ? (
+                    {!showSkeletons && !error && uid && filtered.length > 0 ? (
                         <motion.div variants={fadeUp} className="mt-6">
                             <GlassCard className="overflow-hidden">
                                 <div className="flex items-center justify-between gap-3 border-b border-white/10 px-5 py-4">
                                     <div className="min-w-0">
-                                        <h2 className="truncate text-base font-semibold text-white/90">
-                                            Orders
-                                        </h2>
-                                        <p className="mt-1 text-sm text-white/55">
-                                            Latest orders appear first.
-                                        </p>
+                                        <h2 className="truncate text-base font-semibold text-white/90">Orders</h2>
+                                        <p className="mt-1 text-sm text-white/55">Latest orders appear first.</p>
                                     </div>
                                 </div>
 
@@ -591,12 +589,8 @@ export default function CustomerOrdersPage() {
                                             <th className="px-5 py-3 font-medium">Order</th>
                                             <th className="px-5 py-3 font-medium">Created</th>
                                             <th className="px-5 py-3 font-medium">Status</th>
-                                            <th className="px-5 py-3 font-medium text-right">
-                                                Total
-                                            </th>
-                                            <th className="px-5 py-3 font-medium text-right">
-                                                Action
-                                            </th>
+                                            <th className="px-5 py-3 font-medium text-right">Total</th>
+                                            <th className="px-5 py-3 font-medium text-right">Action</th>
                                         </tr>
                                         </thead>
 
@@ -605,7 +599,7 @@ export default function CustomerOrdersPage() {
                                             const meta = statusMeta(String(o.status));
                                             return (
                                                 <motion.tr
-                                                    key={o.id}
+                                                    key={String(o.id ?? idx)}
                                                     initial={{ opacity: 0, y: 8 }}
                                                     animate={{ opacity: 1, y: 0 }}
                                                     transition={{ delay: Math.min(idx * 0.02, 0.25) }}
@@ -616,12 +610,8 @@ export default function CustomerOrdersPage() {
                                                 >
                                                     <td className="px-5 py-4">
                                                         <div className="min-w-0">
-                                                            <p className="font-semibold text-white/90">
-                                                                #{String(o.id).slice(0, 10)}…
-                                                            </p>
-                                                            <p className="mt-1 font-mono text-[11px] text-white/45">
-                                                                {o.id}
-                                                            </p>
+                                                            <p className="font-semibold text-white/90">#{String(o.id).slice(0, 10)}…</p>
+                                                            <p className="mt-1 font-mono text-[11px] text-white/45">{String(o.id ?? "")}</p>
                                                         </div>
                                                     </td>
 
@@ -642,7 +632,7 @@ export default function CustomerOrdersPage() {
                                                     </td>
 
                                                     <td className="px-5 py-4 text-right font-semibold text-white/90">
-                                                        {money(o.total)}
+                                                        {money((o as any)?.total ?? 0)}
                                                     </td>
 
                                                     <td className="px-5 py-4 text-right">

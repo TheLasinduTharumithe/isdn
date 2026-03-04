@@ -51,14 +51,7 @@ function fmtNum(n: number) {
 }
 
 function SkeletonBlock({ className }: { className: string }) {
-    return (
-        <div
-            className={cx(
-                "animate-pulse rounded bg-white/15 motion-reduce:animate-none",
-                className
-            )}
-        />
-    );
+    return <div className={cx("animate-pulse rounded bg-white/15 motion-reduce:animate-none", className)} />;
 }
 
 function ToneBanner({
@@ -77,8 +70,7 @@ function ToneBanner({
                 ? "border-amber-200/25 bg-amber-500/10 text-amber-50"
                 : "border-emerald-200/25 bg-emerald-500/10 text-emerald-50";
 
-    const Icon =
-        tone === "error" ? AlertTriangle : tone === "warn" ? Info : CheckCircle2;
+    const Icon = tone === "error" ? AlertTriangle : tone === "warn" ? Info : CheckCircle2;
 
     return (
         <motion.div
@@ -101,13 +93,7 @@ function ToneBanner({
     );
 }
 
-function Toast({
-                   message,
-                   onClose,
-               }: {
-    message: string;
-    onClose: () => void;
-}) {
+function Toast({ message, onClose }: { message: string; onClose: () => void }) {
     React.useEffect(() => {
         const t = window.setTimeout(() => onClose(), 2600);
         return () => window.clearTimeout(t);
@@ -172,9 +158,7 @@ function StatCard({
                 </div>
                 <div className="min-w-0">
                     <div className="text-xs font-medium text-white/65">{label}</div>
-                    <div className="mt-1 text-2xl font-semibold tracking-tight text-white">
-                        {value}
-                    </div>
+                    <div className="mt-1 text-2xl font-semibold tracking-tight text-white">{value}</div>
                     {subtext ? <div className="mt-1 text-xs text-white/55">{subtext}</div> : null}
                 </div>
             </div>
@@ -209,11 +193,7 @@ function QtyEditor({
                 aria-invalid={Boolean(error)}
                 disabled={disabled}
             />
-            {error ? (
-                <div className="text-xs font-medium text-rose-200">{error}</div>
-            ) : (
-                <div className="text-xs text-white/55">Qty must be ≥ 0</div>
-            )}
+            {error ? <div className="text-xs font-medium text-rose-200">{error}</div> : <div className="text-xs text-white/55">Qty must be ≥ 0</div>}
         </div>
     );
 }
@@ -290,9 +270,23 @@ export default function RdcInventoryPage() {
 
     const [q, setQ] = React.useState("");
 
+    // ✅ FIX: auth may be Auth | null → guard before subscribing
     React.useEffect(() => {
+        let mounted = true;
+
+        if (!auth) {
+            setUid(null);
+            setRdcId(null);
+            setLoading(false);
+            setError("Firebase Auth is not initialized. Check src/lib/firebase.ts export for auth.");
+            return;
+        }
+
         const unsub = onAuthStateChanged(auth, async (u) => {
+            if (!mounted) return;
+
             setUid(u?.uid ?? null);
+
             if (!u) {
                 setRdcId(null);
                 setLoading(false);
@@ -301,13 +295,21 @@ export default function RdcInventoryPage() {
 
             try {
                 const user = await getUserDoc(u.uid);
+                if (!mounted) return;
                 setRdcId(user?.rdcId ?? null);
+            } catch {
+                if (!mounted) return;
+                setRdcId(null);
             } finally {
+                if (!mounted) return;
                 setLoading(false);
             }
         });
 
-        return () => unsub();
+        return () => {
+            mounted = false;
+            unsub();
+        };
     }, []);
 
     const load = React.useCallback(
@@ -338,9 +340,11 @@ export default function RdcInventoryPage() {
         [rdcId]
     );
 
+    // ✅ Avoid calling load() before rdcId exists
     React.useEffect(() => {
+        if (!rdcId) return;
         load();
-    }, [load]);
+    }, [rdcId, load]);
 
     const filteredItems = React.useMemo(() => {
         const term = q.trim().toLowerCase();
@@ -420,18 +424,13 @@ export default function RdcInventoryPage() {
         }
     };
 
-    const canSubmitNew = Boolean(
-        rdcId && newProductId.trim() && newQty !== "" && isFiniteNonNegative(Number(newQty))
-    );
-
+    const canSubmitNew = Boolean(rdcId && newProductId.trim() && newQty !== "" && isFiniteNonNegative(Number(newQty)));
     const missingRdcId = !rdcId && !loading;
 
-    // premium surface token
     const surface =
         "relative overflow-hidden rounded-3xl border border-white/10 bg-white/[0.06] shadow-[0_18px_60px_-30px_rgba(0,0,0,0.7)] backdrop-blur-xl";
 
     const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-        // page spotlight
         const el = e.currentTarget;
         const r = el.getBoundingClientRect();
         const x = ((e.clientX - r.left) / r.width) * 100;
@@ -468,12 +467,8 @@ export default function RdcInventoryPage() {
               </span>
                         </div>
 
-                        <h1 className="mt-3 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-                            Inventory
-                        </h1>
-                        <p className="mt-1 text-sm text-white/70">
-                            Manage stock quantities for your RDC — inline edits with safe validation.
-                        </p>
+                        <h1 className="mt-3 text-2xl font-semibold tracking-tight text-white sm:text-3xl">Inventory</h1>
+                        <p className="mt-1 text-sm text-white/70">Manage stock quantities for your RDC — inline edits with safe validation.</p>
                     </div>
 
                     <div className="flex items-center gap-2">
@@ -502,9 +497,7 @@ export default function RdcInventoryPage() {
                     <ToneBanner
                         tone="warn"
                         title="RDC ID missing"
-                        message={`Your account has no rdcId. Please set it in Firestore: users/${
-                            uid ?? "{uid}"
-                        } (field: rdcId).`}
+                        message={`Your account has no rdcId. Please set it in Firestore: users/${uid ?? "{uid}"} (field: rdcId).`}
                     />
                 ) : null}
 
@@ -518,8 +511,7 @@ export default function RdcInventoryPage() {
                                 aria-hidden
                                 className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-300 hover:opacity-100"
                                 style={{
-                                    background:
-                                        "radial-gradient(650px circle at var(--x,50%) var(--y,50%), rgba(255,255,255,0.10), transparent 55%)",
+                                    background: "radial-gradient(650px circle at var(--x,50%) var(--y,50%), rgba(255,255,255,0.10), transparent 55%)",
                                 }}
                             />
                             <div className="relative flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -529,8 +521,7 @@ export default function RdcInventoryPage() {
                                         Stock table
                                     </div>
                                     <div className="mt-1 text-xs text-white/70">
-                                        Edit qty inline and click <span className="font-semibold text-white">Save</span>. Table scrolls
-                                        horizontally on mobile.
+                                        Edit qty inline and click <span className="font-semibold text-white">Save</span>. Table scrolls horizontally on mobile.
                                     </div>
                                 </div>
 
@@ -555,16 +546,8 @@ export default function RdcInventoryPage() {
 
                     <div className="lg:col-span-4">
                         <div className="grid grid-cols-2 gap-3">
-                            <StatCard
-                                label="Products"
-                                Icon={Boxes}
-                                value={loading ? <SkeletonBlock className="h-7 w-16" /> : stats.total}
-                            />
-                            <StatCard
-                                label="Out of stock"
-                                Icon={MinusCircle}
-                                value={loading ? <SkeletonBlock className="h-7 w-16" /> : stats.out}
-                            />
+                            <StatCard label="Products" Icon={Boxes} value={loading ? <SkeletonBlock className="h-7 w-16" /> : stats.total} />
+                            <StatCard label="Out of stock" Icon={MinusCircle} value={loading ? <SkeletonBlock className="h-7 w-16" /> : stats.out} />
                             <div className="col-span-2">
                                 <StatCard
                                     label="Total units (sum)"
@@ -650,9 +633,7 @@ export default function RdcInventoryPage() {
                                                                 <Hash className="h-3.5 w-3.5" />
                                                                 <span>
                                     Doc ID:{" "}
-                                                                    <span className="font-mono text-white/75">
-                                      {`${rdcId ?? "{rdcId}"}_${it.productId}`}
-                                    </span>
+                                                                    <span className="font-mono text-white/75">{`${rdcId ?? "{rdcId}"}_${it.productId}`}</span>
                                   </span>
                                                             </div>
                                                         </td>
@@ -704,11 +685,7 @@ export default function RdcInventoryPage() {
                                                 <td colSpan={3} className="p-0">
                                                     <EmptyState
                                                         title={q.trim() ? "No results" : "No inventory yet"}
-                                                        desc={
-                                                            q.trim()
-                                                                ? "Try a different product ID."
-                                                                : "Add your first inventory item using the form on the right."
-                                                        }
+                                                        desc={q.trim() ? "Try a different product ID." : "Add your first inventory item using the form on the right."}
                                                     />
                                                 </td>
                                             </tr>
@@ -733,9 +710,7 @@ export default function RdcInventoryPage() {
                                     <PackagePlus className="h-4 w-4 text-white/80" />
                                     Add / Upsert item
                                 </h2>
-                                <p className="mt-1 text-xs text-white/70">
-                                    Create a new inventory row (or update if it already exists).
-                                </p>
+                                <p className="mt-1 text-xs text-white/70">Create a new inventory row (or update if it already exists).</p>
                             </div>
 
                             <div className="mt-4 space-y-4">
@@ -804,9 +779,7 @@ export default function RdcInventoryPage() {
                                     </div>
                                     <div className="mt-2 text-white/70">
                                         Example:{" "}
-                                        <span className="font-mono font-semibold text-white">
-                      {rdcId ? `${rdcId}_MIL400` : "west_MIL400"}
-                    </span>
+                                        <span className="font-mono font-semibold text-white">{rdcId ? `${rdcId}_MIL400` : "west_MIL400"}</span>
                                     </div>
                                 </div>
 
@@ -819,15 +792,15 @@ export default function RdcInventoryPage() {
                         </div>
                     </div>
                 </div>
-            </div>
 
-            <style jsx>{`
-                @media (prefers-reduced-motion: reduce) {
-                    :global(.animate-pulse) {
-                        animation: none !important;
-                    }
-                }
-            `}</style>
+                <style jsx>{`
+          @media (prefers-reduced-motion: reduce) {
+            :global(.animate-pulse) {
+              animation: none !important;
+            }
+          }
+        `}</style>
+            </div>
         </ProtectedRoute>
     );
 }

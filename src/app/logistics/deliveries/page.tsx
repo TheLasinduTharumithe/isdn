@@ -33,6 +33,7 @@ import { listDeliveriesByRdc } from "@/services/deliveries.service";
 import type { Delivery } from "@/types";
 
 type DeliveryDoc = Delivery & { id: string };
+type LatLng = { lat: number; lng: number };
 
 function cx(...classes: Array<string | false | null | undefined>) {
     return classes.filter(Boolean).join(" ");
@@ -42,6 +43,12 @@ function compactId(id?: string) {
     if (!id) return "—";
     if (id.length <= 10) return id;
     return `${id.slice(0, 6)}…${id.slice(-4)}`;
+}
+
+function isLatLng(v: unknown): v is LatLng {
+    if (!v || typeof v !== "object") return false;
+    const obj = v as any;
+    return Number.isFinite(obj.lat) && Number.isFinite(obj.lng);
 }
 
 function statusTone(status?: string) {
@@ -111,7 +118,13 @@ function Callout({
                     : "border-sky-200/25 bg-sky-500/10 text-sky-50";
 
     const Icon =
-        tone === "error" ? AlertTriangle : tone === "warn" ? Info : tone === "success" ? CheckCircle2 : Info;
+        tone === "error"
+            ? AlertTriangle
+            : tone === "warn"
+                ? Info
+                : tone === "success"
+                    ? CheckCircle2
+                    : Info;
 
     return (
         <motion.div
@@ -123,7 +136,10 @@ function Callout({
                 styles
             )}
         >
-            <div aria-hidden className="pointer-events-none absolute -left-16 -top-16 h-56 w-56 rounded-full bg-white/10 blur-3xl" />
+            <div
+                aria-hidden
+                className="pointer-events-none absolute -left-16 -top-16 h-56 w-56 rounded-full bg-white/10 blur-3xl"
+            />
             <div className="relative flex items-start gap-2">
                 <Icon className="mt-0.5 h-4 w-4" />
                 <div className="min-w-0 flex-1">
@@ -195,8 +211,21 @@ export default function LogisticsDeliveriesPage() {
     const [loadMode, setLoadMode] = React.useState<LoadMode>("NONE");
     const [globalDeliveriesCount, setGlobalDeliveriesCount] = React.useState<number | null>(null);
 
+    // ✅ FIX: auth can be Auth | null in your project → guard before subscribing
     React.useEffect(() => {
+        let mounted = true;
+
+        if (!auth) {
+            // If auth isn't initialized/typed as nullable, avoid crashing build and show empty state.
+            setUid(null);
+            setRdcId(null);
+            setLoading(false);
+            return;
+        }
+
         const unsub = onAuthStateChanged(auth, async (u) => {
+            if (!mounted) return;
+
             setUid(u?.uid ?? null);
 
             if (!u) {
@@ -207,15 +236,21 @@ export default function LogisticsDeliveriesPage() {
 
             try {
                 const docu = await getUserDoc(u.uid);
+                if (!mounted) return;
                 setRdcId(docu?.rdcId ?? null);
             } catch {
+                if (!mounted) return;
                 setRdcId(null);
             } finally {
+                if (!mounted) return;
                 setLoading(false);
             }
         });
 
-        return () => unsub();
+        return () => {
+            mounted = false;
+            unsub();
+        };
     }, []);
 
     const peekGlobalCount = React.useCallback(async () => {
@@ -238,6 +273,7 @@ export default function LogisticsDeliveriesPage() {
 
             try {
                 if (rdcId) {
+                    // listDeliveriesByRdc should already return docs with id, but we keep typing safe.
                     const list = (await listDeliveriesByRdc(rdcId)) as DeliveryDoc[];
                     setDeliveries(list);
                     setLoadMode("RDC");
@@ -246,10 +282,14 @@ export default function LogisticsDeliveriesPage() {
                 }
 
                 if (uid) {
-                    const qDriver = query(collection(db, "deliveries"), where("driverId", "==", uid), limit(200));
+                    const qDriver = query(
+                        collection(db, "deliveries"),
+                        where("driverId", "==", uid),
+                        limit(200)
+                    );
                     const snaps = await getDocs(qDriver);
 
-                    // ✅ FIX: spread first, id last (prevents duplicate "id" key)
+                    // ✅ safe mapping (id applied last)
                     const list: DeliveryDoc[] = snaps.docs.map((d) => ({
                         ...(d.data() as Delivery),
                         id: d.id,
@@ -335,8 +375,12 @@ export default function LogisticsDeliveriesPage() {
               </span>
                         </div>
 
-                        <h1 className="mt-3 text-2xl font-semibold tracking-tight text-white sm:text-3xl">Deliveries</h1>
-                        <p className="mt-1 text-sm text-white/70">Open a delivery to view details and update live location.</p>
+                        <h1 className="mt-3 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
+                            Deliveries
+                        </h1>
+                        <p className="mt-1 text-sm text-white/70">
+                            Open a delivery to view details and update live location.
+                        </p>
                     </div>
 
                     <div className="flex items-center gap-2">
@@ -372,7 +416,12 @@ export default function LogisticsDeliveriesPage() {
 
                 <AnimatePresence>
                     {error ? (
-                        <Callout tone="error" title="Something went wrong" message={error} onClose={() => setError(null)} />
+                        <Callout
+                            tone="error"
+                            title="Something went wrong"
+                            message={error}
+                            onClose={() => setError(null)}
+                        />
                     ) : null}
                 </AnimatePresence>
 
@@ -426,7 +475,9 @@ export default function LogisticsDeliveriesPage() {
                                     {globalDeliveriesCount === null ? "Unknown" : globalDeliveriesCount > 0 ? "Yes" : "No"}
                                 </div>
                                 <div className="mt-1 text-xs text-white/60">
-                                    {globalDeliveriesCount === null ? "Could not check (rules/network)." : `Seen (sample): ${globalDeliveriesCount}`}
+                                    {globalDeliveriesCount === null
+                                        ? "Could not check (rules/network)."
+                                        : `Seen (sample): ${globalDeliveriesCount}`}
                                 </div>
                             </div>
                         </div>
@@ -517,7 +568,8 @@ export default function LogisticsDeliveriesPage() {
                                 <li>• Location shows only after first GPS update.</li>
                                 <li>• Ensure deliveries are created when RDC packs orders.</li>
                                 <li>
-                                    • Logistics user must have correct <span className="font-mono text-white/85">rdcId</span> in users doc.
+                                    • Logistics user must have correct{" "}
+                                    <span className="font-mono text-white/85">rdcId</span> in users doc.
                                 </li>
                             </ul>
                         </div>
@@ -534,7 +586,8 @@ export default function LogisticsDeliveriesPage() {
                 ) : filtered.length ? (
                     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                         {filtered.map((d, idx) => {
-                            const loc = (d as any).currentLocation as { lat: number; lng: number } | undefined;
+                            const rawLoc = (d as any).currentLocation;
+                            const loc = isLatLng(rawLoc) ? rawLoc : null;
 
                             return (
                                 <motion.div
@@ -560,19 +613,23 @@ export default function LogisticsDeliveriesPage() {
                                                     <Truck className="h-3.5 w-3.5" />
                                                     Delivery
                                                 </div>
-                                                <div className="mt-0.5 truncate text-sm font-semibold text-white">{compactId(d.id)}</div>
+                                                <div className="mt-0.5 truncate text-sm font-semibold text-white">
+                                                    {compactId(d.id)}
+                                                </div>
 
                                                 <div className="mt-2 space-y-1 text-sm text-white/70">
                                                     <div className="truncate">
-                                                        <span className="font-medium text-white/85">Order:</span> {compactId(d.orderId)}
+                                                        <span className="font-medium text-white/85">Order:</span>{" "}
+                                                        {compactId((d as any).orderId)}
                                                     </div>
                                                     <div className="truncate">
-                                                        <span className="font-medium text-white/85">RDC:</span> {d.rdcId || "—"}
+                                                        <span className="font-medium text-white/85">RDC:</span>{" "}
+                                                        {(d as any).rdcId || "—"}
                                                     </div>
                                                 </div>
                                             </div>
 
-                                            <StatusBadge status={d.status} />
+                                            <StatusBadge status={(d as any).status} />
                                         </div>
 
                                         <div className="relative mt-4 rounded-2xl border border-white/10 bg-black/20 p-3">
@@ -613,7 +670,9 @@ export default function LogisticsDeliveriesPage() {
                         </div>
                         <div className="mt-4 text-sm font-semibold text-white">No deliveries found</div>
                         <div className="mt-1 text-sm text-white/70">
-                            {filter === "ALL" ? "No deliveries exist for this RDC yet." : "No deliveries match the selected status filter."}
+                            {filter === "ALL"
+                                ? "No deliveries exist for this RDC yet."
+                                : "No deliveries match the selected status filter."}
                         </div>
 
                         <div className="mt-5 flex flex-col items-center justify-center gap-2 sm:flex-row">
@@ -631,7 +690,11 @@ export default function LogisticsDeliveriesPage() {
                                 onClick={() => load({ silent: true })}
                                 className="inline-flex items-center justify-center gap-2 rounded-2xl border border-white/10 bg-white px-4 py-2 text-sm font-semibold text-black shadow-sm hover:bg-white/90"
                             >
-                                {refreshing ? <CircleDashed className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+                                {refreshing ? (
+                                    <CircleDashed className="h-4 w-4 animate-spin" />
+                                ) : (
+                                    <RefreshCw className="h-4 w-4" />
+                                )}
                                 Refresh
                             </motion.button>
                         </div>

@@ -57,6 +57,11 @@ function cx(...classes: Array<string | false | null | undefined>) {
     return classes.filter(Boolean).join(" ");
 }
 
+function normalizeParam(v: unknown) {
+    if (Array.isArray(v)) return String(v[0] ?? "").trim();
+    return String(v ?? "").trim();
+}
+
 function midpoint(a: LatLng, b: LatLng): LatLng {
     return { lat: (a.lat + b.lat) / 2, lng: (a.lng + b.lng) / 2 };
 }
@@ -71,7 +76,7 @@ function formatStatusLabel(s?: string | null) {
 
 function kmFromLatLng(a?: LatLng | null, b?: LatLng | null) {
     if (!a || !b) return null;
-    const R = 6371; // km
+    const R = 6371;
     const dLat = ((b.lat - a.lat) * Math.PI) / 180;
     const dLng = ((b.lng - a.lng) * Math.PI) / 180;
     const la1 = (a.lat * Math.PI) / 180;
@@ -318,10 +323,7 @@ function Timeline({ steps }: { steps: TimelineStep[] }) {
                         <li key={s.key} className="relative pl-10">
                             {!isLast ? (
                                 <span
-                                    className={cx(
-                                        "absolute left-[15px] top-7 h-full w-px",
-                                        s.done ? "bg-emerald-500/25" : "bg-white/10"
-                                    )}
+                                    className={cx("absolute left-[15px] top-7 h-full w-px", s.done ? "bg-emerald-500/25" : "bg-white/10")}
                                     aria-hidden="true"
                                 />
                             ) : null}
@@ -342,24 +344,13 @@ function Timeline({ steps }: { steps: TimelineStep[] }) {
 
                             <div className="flex flex-wrap items-start justify-between gap-2">
                                 <div className="min-w-0">
-                                    <div
-                                        className={cx(
-                                            "text-sm font-semibold",
-                                            s.done ? "text-white/90" : s.current ? "text-white" : "text-white/75"
-                                        )}
-                                    >
+                                    <div className={cx("text-sm font-semibold", s.done ? "text-white/90" : s.current ? "text-white" : "text-white/75")}>
                                         {s.label}
                                     </div>
                                     <div className="mt-0.5 text-xs text-white/55">{s.description}</div>
                                 </div>
 
-                                {s.done ? (
-                                    <Pill icon={BadgeCheck} label="Done" tone="success" />
-                                ) : s.current ? (
-                                    <Pill icon={Sparkles} label="In progress" tone="info" />
-                                ) : (
-                                    <Pill label="Pending" tone="neutral" />
-                                )}
+                                {s.done ? <Pill icon={BadgeCheck} label="Done" tone="success" /> : s.current ? <Pill icon={Sparkles} label="In progress" tone="info" /> : <Pill label="Pending" tone="neutral" />}
                             </div>
                         </li>
                     );
@@ -380,9 +371,11 @@ function Timeline({ steps }: { steps: TimelineStep[] }) {
 /* ---------------- Page ---------------- */
 
 export default function CustomerTrackingPage() {
-    const params = useParams<{ id?: string }>();
+    const params = useParams();
     const router = useRouter();
-    const orderId = params?.id ?? ""; // ✅ avoid undefined edge case
+
+    // ✅ safe normalize for Next params
+    const orderId = React.useMemo(() => normalizeParam((params as any)?.id), [params]);
 
     const [uid, setUid] = React.useState<string | null>(null);
 
@@ -394,15 +387,30 @@ export default function CustomerTrackingPage() {
     const [rdc, setRdc] = React.useState<Rdc | null>(null);
 
     const [mapKey, setMapKey] = React.useState(0);
-    const [refreshKey, setRefreshKey] = React.useState(0); // ✅ refresh data + map
+    const [refreshKey, setRefreshKey] = React.useState(0);
 
+    // ✅ FIX: auth might be Auth | null in your project typing
     React.useEffect(() => {
+        if (!auth) {
+            setUid(null);
+            return;
+        }
         const unsub = onAuthStateChanged(auth, (u) => setUid(u?.uid ?? null));
         return () => unsub();
     }, []);
 
     React.useEffect(() => {
-        if (!uid || !orderId) return;
+        if (!uid) return;
+
+        // orderId missing
+        if (!orderId) {
+            setLoading(false);
+            setError("Invalid tracking link (missing order id).");
+            setOrder(null);
+            setDelivery(null);
+            setRdc(null);
+            return;
+        }
 
         let mounted = true;
 
@@ -412,32 +420,38 @@ export default function CustomerTrackingPage() {
 
             try {
                 const o = await getOrderById(orderId);
+
                 if (!o) {
+                    if (!mounted) return;
                     setError("Order not found.");
                     setOrder(null);
+                    setDelivery(null);
+                    setRdc(null);
                     return;
                 }
 
                 // UI-side ownership check
-                if (o.customerId !== uid) {
+                if (String(o.customerId) !== String(uid)) {
                     router.replace("/customer/orders");
                     return;
                 }
 
-                // ✅ Load RDC doc (fix: avoid duplicate id)
-                const rdcSnap = await getDoc(doc(db, "rdcs", o.rdcId));
-                const rdcDoc = rdcSnap.exists()
-                    ? (() => {
-                        // remove any 'id' field inside data, then set doc id from snapshot
+                // Load RDC doc safely
+                let rdcDoc: Rdc | null = null;
+                const rdcId = String((o as any)?.rdcId ?? "").trim();
+
+                if (rdcId) {
+                    const rdcSnap = await getDoc(doc(db, "rdcs", rdcId));
+                    if (rdcSnap.exists()) {
                         const data = rdcSnap.data() as Omit<Rdc, "id"> & { id?: string };
                         const { id: _ignore, ...rest } = data;
-                        return { ...rest, id: rdcSnap.id } as Rdc;
-                    })()
-                    : null;
+                        rdcDoc = { ...(rest as any), id: rdcSnap.id } as Rdc;
+                    }
+                }
 
-                // Load delivery by order
+                // Load deliveries by order
                 const dels = await getDeliveriesByOrder(orderId);
-                const del = dels.length ? dels[0] : null;
+                const del = Array.isArray(dels) && dels.length ? dels[0] : null;
 
                 if (!mounted) return;
 
@@ -447,6 +461,11 @@ export default function CustomerTrackingPage() {
             } catch (e: unknown) {
                 const msg = e instanceof Error ? e.message : "Failed to load tracking data.";
                 if (mounted) setError(msg);
+                if (mounted) {
+                    setOrder(null);
+                    setDelivery(null);
+                    setRdc(null);
+                }
             } finally {
                 if (mounted) setLoading(false);
             }
@@ -457,9 +476,21 @@ export default function CustomerTrackingPage() {
         };
     }, [uid, orderId, router, refreshKey]);
 
-    const customerLoc = order?.deliveryLocation ?? null;
-    const rdcLoc = rdc?.location ?? null;
-    const driverLoc = delivery?.currentLocation ?? null;
+    // ✅ ensure LatLng shape
+    const customerLoc: LatLng | null =
+        (order?.deliveryLocation && typeof (order as any).deliveryLocation?.lat === "number" && typeof (order as any).deliveryLocation?.lng === "number"
+            ? (order as any).deliveryLocation
+            : null) ?? null;
+
+    const rdcLoc: LatLng | null =
+        (rdc?.location && typeof (rdc as any).location?.lat === "number" && typeof (rdc as any).location?.lng === "number" ? (rdc as any).location : null) ?? null;
+
+    const driverLoc: LatLng | null =
+        (delivery?.currentLocation &&
+        typeof (delivery as any).currentLocation?.lat === "number" &&
+        typeof (delivery as any).currentLocation?.lng === "number"
+            ? (delivery as any).currentLocation
+            : null) ?? null;
 
     const markers: MapMarker[] = React.useMemo(() => {
         const list: MapMarker[] = [];
@@ -533,12 +564,7 @@ export default function CustomerTrackingPage() {
                     <div className="absolute -bottom-32 right-10 h-[26rem] w-[26rem] rounded-full bg-indigo-500/10 blur-3xl" />
                 </div>
 
-                <motion.div
-                    initial="hidden"
-                    animate="show"
-                    variants={stagger}
-                    className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6 lg:px-8"
-                >
+                <motion.div initial="hidden" animate="show" variants={stagger} className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6 lg:px-8">
                     {/* Header */}
                     <motion.div variants={fadeUp} className="flex flex-wrap items-start justify-between gap-4">
                         <div className="min-w-0">
@@ -548,13 +574,8 @@ export default function CustomerTrackingPage() {
                   Customer • Tracking
                 </span>
 
-                                {order?.status ? (
-                                    <Pill icon={Package} label={formatStatusLabel(order.status)} tone={orderStatusTone} />
-                                ) : null}
-
-                                {delivery?.status ? (
-                                    <Pill icon={Truck} label={formatStatusLabel(delivery.status)} tone={deliveryStatusTone} />
-                                ) : null}
+                                {order?.status ? <Pill icon={Package} label={formatStatusLabel(order.status)} tone={orderStatusTone} /> : null}
+                                {delivery?.status ? <Pill icon={Truck} label={formatStatusLabel(delivery.status)} tone={deliveryStatusTone} /> : null}
                             </div>
 
                             <h1 className="mt-3 text-2xl font-semibold tracking-tight text-white sm:text-3xl">Delivery Tracking</h1>
@@ -563,7 +584,7 @@ export default function CustomerTrackingPage() {
 
                         <div className="flex flex-wrap items-center gap-2">
                             <Link
-                                href={`/customer/orders/${orderId}`}
+                                href={orderId ? `/customer/orders/${orderId}` : "/customer/orders"}
                                 className={cx(
                                     "inline-flex items-center gap-2 rounded-2xl border px-4 py-2.5 text-sm font-semibold",
                                     "border-white/10 bg-white/[0.06] text-white/90 hover:bg-white/[0.10]",
@@ -577,7 +598,6 @@ export default function CustomerTrackingPage() {
                             <button
                                 type="button"
                                 onClick={() => {
-                                    // ✅ refresh data + map
                                     setRefreshKey((k) => k + 1);
                                     setMapKey((k) => k + 1);
                                 }}
@@ -651,12 +671,8 @@ export default function CustomerTrackingPage() {
 
                                     <style>{`
                     @keyframes shimmer {
-                      0% {
-                        transform: translateX(-100%);
-                      }
-                      100% {
-                        transform: translateX(100%);
-                      }
+                      0% { transform: translateX(-100%); }
+                      100% { transform: translateX(100%); }
                     }
                   `}</style>
                                 </GlassCard>
@@ -744,7 +760,7 @@ export default function CustomerTrackingPage() {
                                                 tone="warning"
                                                 icon={Info}
                                                 title="RDC location missing"
-                                                message={`We couldn’t find an RDC location for rdcs/${order?.rdcId}. Add a location (lat/lng) field to show the RDC marker.`}
+                                                message={`We couldn’t find an RDC location for rdcs/${String(order?.rdcId ?? "—")}. Add a location (lat/lng) field to show the RDC marker.`}
                                             />
                                         ) : null}
 
@@ -826,7 +842,7 @@ export default function CustomerTrackingPage() {
 
                                     <div className="mt-5 flex flex-wrap gap-2">
                                         <Link
-                                            href={`/customer/orders/${orderId}`}
+                                            href={orderId ? `/customer/orders/${orderId}` : "/customer/orders"}
                                             className={cx(
                                                 "inline-flex items-center gap-2 rounded-2xl border px-4 py-2 text-sm font-semibold",
                                                 "border-white/10 bg-white/[0.06] text-white/90 hover:bg-white/[0.10]",
@@ -853,8 +869,7 @@ export default function CustomerTrackingPage() {
                                             Ensure the RDC document has <span className="font-mono text-white/85">location</span> (lat/lng).
                                         </li>
                                         <li>
-                                            Driver marker appears when the delivery has{" "}
-                                            <span className="font-mono text-white/85">currentLocation</span>.
+                                            Driver marker appears when the delivery has <span className="font-mono text-white/85">currentLocation</span>.
                                         </li>
                                         <li>After changing Firestore rules, do a hard refresh.</li>
                                     </ul>

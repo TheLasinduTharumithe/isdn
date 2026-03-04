@@ -228,6 +228,8 @@ function MethodDropdown({
                     "focus:outline-none focus:border-white/20",
                     disabled && "cursor-not-allowed opacity-60 hover:bg-white/[0.05]"
                 )}
+                aria-haspopup="listbox"
+                aria-expanded={open}
             >
         <span className="flex items-center justify-between gap-3">
           <span className="flex items-center gap-2">
@@ -251,6 +253,7 @@ function MethodDropdown({
                             "border-white/10 bg-[#070C18] text-white shadow-[0_28px_90px_-55px_rgba(0,0,0,0.95)]",
                             "backdrop-blur-xl"
                         )}
+                        role="listbox"
                     >
                         <div className="p-1">
                             {options.map((m) => {
@@ -271,6 +274,8 @@ function MethodDropdown({
                                             "transition motion-reduce:transition-none",
                                             active ? "bg-white/[0.10]" : "hover:bg-white/[0.07]"
                                         )}
+                                        role="option"
+                                        aria-selected={active}
                                     >
                                         <Icon className="h-4 w-4 text-white/80" />
                                         <span className="flex-1">{meta.label}</span>
@@ -306,7 +311,12 @@ export default function CustomerPaymentPage() {
 
     const redirectTimer = React.useRef<number | null>(null);
 
+    // ✅ FIX: auth can be typed as Auth | null in your project
     React.useEffect(() => {
+        if (!auth) {
+            setUid(null);
+            return;
+        }
         const unsub = onAuthStateChanged(auth, (u) => setUid(u?.uid ?? null));
         return () => unsub();
     }, []);
@@ -348,7 +358,7 @@ export default function CustomerPaymentPage() {
     }, [orderId]);
 
     React.useEffect(() => {
-        load();
+        void load();
     }, [load]);
 
     React.useEffect(() => {
@@ -378,7 +388,12 @@ export default function CustomerPaymentPage() {
         setSubmitting(true);
         try {
             const payment = await createPayment(orderId, uid, Number(order.total), method);
-            await markPaymentPaid(String((payment as any)?.id ?? payment));
+
+            // ✅ handle both return types (string id OR object with id)
+            const paymentId = String((payment as any)?.id ?? payment);
+            await markPaymentPaid(paymentId);
+
+            // ✅ demo: move to APPROVED after payment
             await updateOrderStatus(orderId, "APPROVED");
 
             setSuccess(true);
@@ -456,9 +471,7 @@ export default function CustomerPaymentPage() {
                                         Customer • Payment
                                     </div>
 
-                                    <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-                                        Order Payment
-                                    </h1>
+                                    <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">Order Payment</h1>
                                     <p className="text-sm text-white/60">
                                         Complete payment to confirm your order. This is a demo flow.
                                     </p>
@@ -552,9 +565,7 @@ export default function CustomerPaymentPage() {
                                     <Receipt className="h-6 w-6" />
                                 </div>
                                 <p className="mt-4 font-semibold text-white/90">Order not found.</p>
-                                <p className="mt-2 text-sm text-white/60">
-                                    The order may have been removed or the link is invalid.
-                                </p>
+                                <p className="mt-2 text-sm text-white/60">The order may have been removed or the link is invalid.</p>
                                 <button
                                     type="button"
                                     onClick={() => router.replace("/customer/orders")}
@@ -617,9 +628,7 @@ export default function CustomerPaymentPage() {
                                         <div className="mt-3 h-px bg-white/10" />
                                         <div className="mt-3 flex items-center justify-between">
                                             <span className="text-sm font-semibold text-white/85">Total</span>
-                                            <span className="text-lg font-semibold text-white">
-                        {formatMoney(Number(order.total))}
-                      </span>
+                                            <span className="text-lg font-semibold text-white">{formatMoney(Number(order.total))}</span>
                                         </div>
                                     </div>
                                 </GlassCard>
@@ -643,20 +652,14 @@ export default function CustomerPaymentPage() {
                                     <div className="mt-4">
                                         <label className="block text-xs font-medium text-white/70">Payment method</label>
                                         <div className="mt-2">
-                                            <MethodDropdown
-                                                value={method}
-                                                onChange={setMethod}
-                                                disabled={submitting || success}
-                                            />
+                                            <MethodDropdown value={method} onChange={setMethod} disabled={submitting || success} />
                                         </div>
-                                        <p className="mt-2 text-xs text-white/45">
-                                            Demo payments only — no real transaction is performed.
-                                        </p>
+                                        <p className="mt-2 text-xs text-white/45">Demo payments only — no real transaction is performed.</p>
                                     </div>
 
                                     <div className="mt-5">
                                         <PaymentForm
-                                            method={method}
+                                            method={method as any}
                                             amount={Number(order.total)}
                                             disabled={submitting || success}
                                             submitting={submitting}
@@ -670,9 +673,7 @@ export default function CustomerPaymentPage() {
                                     <div className="mt-4 rounded-3xl border border-white/10 bg-black/20 p-5 text-xs text-white/55 backdrop-blur">
                                         <div className="flex items-center justify-between">
                                             <span>Amount</span>
-                                            <span className="font-semibold text-white/85">
-                        {formatMoney(Number(order.total))}
-                      </span>
+                                            <span className="font-semibold text-white/85">{formatMoney(Number(order.total))}</span>
                                         </div>
                                         <div className="mt-2 flex items-center justify-between">
                                             <span>Status after payment</span>
