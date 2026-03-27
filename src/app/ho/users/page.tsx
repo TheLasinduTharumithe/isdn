@@ -1,4 +1,3 @@
-// src/app/ho/users/page.tsx
 "use client";
 
 import * as React from "react";
@@ -17,6 +16,7 @@ import {
     Edit3,
     Filter,
     Loader2,
+    Lock,
     Mail,
     RefreshCw,
     Search,
@@ -107,6 +107,10 @@ function isRole(v: unknown): v is Role {
 function roleOfUser(u: UserDoc & { _roleKey?: Role }): Role {
     const candidate = u.role ?? u._roleKey;
     return isRole(candidate) ? candidate : "customer";
+}
+
+function isAdminUser(u: UserDoc | null | undefined) {
+    return !!u && u.role === "admin";
 }
 
 /* ------------------------------- premium atoms ------------------------------ */
@@ -472,6 +476,7 @@ function UsersTable({
                 {rows.map((u) => {
                     const isBusy = busyId === u.id;
                     const RoleIcon = roleIcon(isRole(u.role) ? u.role : "customer");
+                    const isProtectedAdmin = u.role === "admin";
 
                     return (
                         <tr key={u.id} className="transition-colors hover:bg-white/[0.04] motion-reduce:transition-none">
@@ -522,40 +527,49 @@ function UsersTable({
                             </td>
 
                             <td className="px-5 py-3">
-                                <div className="flex items-center gap-2">
-                                    <button
-                                        type="button"
-                                        onClick={() => onEdit(u)}
-                                        disabled={isBusy}
-                                        className={cx(
-                                            "inline-flex items-center justify-center gap-2 rounded-2xl border px-3 py-2 text-xs font-semibold",
-                                            "border-white/10 bg-white/[0.04] text-white/90 hover:bg-white/[0.07]",
-                                            "transition-colors motion-reduce:transition-none",
-                                            isBusy && "cursor-not-allowed opacity-60"
-                                        )}
-                                    >
-                                        <Edit3 className="h-4 w-4" />
-                                        Edit
-                                    </button>
+                                {isProtectedAdmin ? (
+                                    <div className="inline-flex items-center gap-2 rounded-2xl border border-amber-300/20 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-100">
+                                        <Lock className="h-4 w-4" />
+                                        Admin protected
+                                    </div>
+                                ) : (
+                                    <div className="flex items-center gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => onEdit(u)}
+                                            disabled={isBusy}
+                                            className={cx(
+                                                "inline-flex items-center justify-center gap-2 rounded-2xl border px-3 py-2 text-xs font-semibold",
+                                                "border-white/10 bg-white/[0.04] text-white/90 hover:bg-white/[0.07]",
+                                                "transition-colors motion-reduce:transition-none",
+                                                isBusy && "cursor-not-allowed opacity-60"
+                                            )}
+                                        >
+                                            <Edit3 className="h-4 w-4" />
+                                            Edit
+                                        </button>
 
-                                    <button
-                                        type="button"
-                                        onClick={() => onDelete(u)}
-                                        disabled={isBusy}
-                                        className={cx(
-                                            "inline-flex items-center justify-center gap-2 rounded-2xl border px-3 py-2 text-xs font-semibold",
-                                            "border-rose-500/30 bg-rose-500/10 text-rose-50 hover:bg-rose-500/20",
-                                            "transition-colors motion-reduce:transition-none",
-                                            isBusy && "cursor-not-allowed opacity-60"
-                                        )}
-                                    >
-                                        <Trash2 className="h-4 w-4" />
-                                        Delete
-                                    </button>
-                                </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => onDelete(u)}
+                                            disabled={isBusy}
+                                            className={cx(
+                                                "inline-flex items-center justify-center gap-2 rounded-2xl border px-3 py-2 text-xs font-semibold",
+                                                "border-rose-500/30 bg-rose-500/10 text-rose-50 hover:bg-rose-500/20",
+                                                "transition-colors motion-reduce:transition-none",
+                                                isBusy && "cursor-not-allowed opacity-60"
+                                            )}
+                                        >
+                                            <Trash2 className="h-4 w-4" />
+                                            Delete
+                                        </button>
+                                    </div>
+                                )}
 
                                 <div className="mt-2 text-[11px] text-white/45">
-                                    Note: Updates/deletes Firestore user profile only (not Firebase Auth account).
+                                    {isProtectedAdmin
+                                        ? "Head Office cannot edit or delete Admin users."
+                                        : "Note: Updates/deletes Firestore user profile only (not Firebase Auth account)."}
                                 </div>
                             </td>
                         </tr>
@@ -591,11 +605,9 @@ export default function HoUsersPage() {
         message?: string;
     } | null>(null);
 
-    // Filters
     const [query, setQuery] = React.useState("");
     const [roleFilter, setRoleFilter] = React.useState<Role | "all">("all");
 
-    // Edit modal
     const [editOpen, setEditOpen] = React.useState(false);
     const [editUser, setEditUser] = React.useState<UserDoc | null>(null);
     const [editName, setEditName] = React.useState("");
@@ -604,7 +616,6 @@ export default function HoUsersPage() {
     const [editRdcId, setEditRdcId] = React.useState("");
     const [editErr, setEditErr] = React.useState<string | null>(null);
 
-    // Delete modal
     const [delOpen, setDelOpen] = React.useState(false);
     const [delUser, setDelUser] = React.useState<UserDoc | null>(null);
     const [delText, setDelText] = React.useState("");
@@ -670,6 +681,15 @@ export default function HoUsersPage() {
     }, [filteredUsers]);
 
     const openEdit = (u: UserDoc) => {
+        if (isAdminUser(u)) {
+            setToast({
+                tone: "info",
+                title: "Action blocked",
+                message: "Head Office cannot edit Admin users.",
+            });
+            return;
+        }
+
         setEditErr(null);
         setEditUser(u);
         setEditName(clampStr(u.name));
@@ -680,6 +700,15 @@ export default function HoUsersPage() {
     };
 
     const openDelete = (u: UserDoc) => {
+        if (isAdminUser(u)) {
+            setToast({
+                tone: "info",
+                title: "Action blocked",
+                message: "Head Office cannot delete Admin users.",
+            });
+            return;
+        }
+
         setDelErr(null);
         setDelUser(u);
         setDelText("");
@@ -703,6 +732,16 @@ export default function HoUsersPage() {
         setEditErr(null);
         const u = editUser;
         if (!u?.id) return;
+
+        if (isAdminUser(u)) {
+            setEditErr("Head Office cannot edit Admin users.");
+            setToast({
+                tone: "error",
+                title: "Update blocked",
+                message: "Head Office cannot edit Admin users.",
+            });
+            return;
+        }
 
         const name = clampStr(editName);
         const email = clampStr(editEmail);
@@ -735,6 +774,16 @@ export default function HoUsersPage() {
         setDelErr(null);
         const u = delUser;
         if (!u?.id) return;
+
+        if (isAdminUser(u)) {
+            setDelErr("Head Office cannot delete Admin users.");
+            setToast({
+                tone: "error",
+                title: "Delete blocked",
+                message: "Head Office cannot delete Admin users.",
+            });
+            return;
+        }
 
         if (delText.trim().toUpperCase() !== "DELETE") {
             setDelErr(`Type DELETE to confirm.`);
@@ -770,7 +819,6 @@ export default function HoUsersPage() {
     return (
         <ProtectedRoute allowRoles={["ho"]}>
             <div className="mx-auto w-full max-w-6xl px-4 pb-14 pt-6">
-                {/* Header */}
                 <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }}>
                     <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
                         <div>
@@ -792,7 +840,6 @@ export default function HoUsersPage() {
                         </div>
                     </div>
 
-                    {/* Filters */}
                     <GlassCard className="mt-5 p-5">
                         <div className="grid gap-3 sm:grid-cols-[1fr_220px]">
                             <div className="relative">
@@ -826,7 +873,6 @@ export default function HoUsersPage() {
                     </GlassCard>
                 </motion.div>
 
-                {/* Body */}
                 {loading ? <LoadingSkeleton /> : null}
                 {error ? <ErrorBanner message={error} onRetry={load} /> : null}
 
@@ -874,7 +920,6 @@ export default function HoUsersPage() {
                 ) : null}
             </div>
 
-            {/* Edit modal */}
             <Modal
                 open={editOpen}
                 title="Edit user"
@@ -927,7 +972,6 @@ export default function HoUsersPage() {
                 ) : null}
             </Modal>
 
-            {/* Delete modal */}
             <Modal
                 open={delOpen}
                 danger
