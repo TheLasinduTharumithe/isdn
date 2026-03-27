@@ -1,4 +1,3 @@
-// src/app/customer/cart/page.tsx
 "use client";
 
 import * as React from "react";
@@ -18,6 +17,10 @@ import {
     Package,
     MapPin,
     ArrowLeft,
+    CreditCard,
+    Store,
+    BadgeCheck,
+    Image as ImageIcon,
 } from "lucide-react";
 
 import ProtectedRoute from "@/components/ProtectedRoute";
@@ -63,6 +66,23 @@ function pluralize(n: number, singular: string, plural?: string) {
     return n === 1 ? singular : p;
 }
 
+function initials(name?: string) {
+    const parts = String(name ?? "")
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2);
+
+    const a = parts[0]?.[0] ?? "P";
+    const b = parts[1]?.[0] ?? "";
+    return (a + b).toUpperCase();
+}
+
+function hasImage(src?: string) {
+    if (!src) return false;
+    return src.startsWith("data:image/") || src.startsWith("http://") || src.startsWith("https://");
+}
+
 /* ---------------- Motion ---------------- */
 
 const fadeUp = {
@@ -93,6 +113,38 @@ function GlassCard({
             <div className="pointer-events-none absolute -top-24 -right-24 h-64 w-64 rounded-full bg-cyan-500/10 blur-3xl" />
             <div className="pointer-events-none absolute -bottom-28 -left-28 h-72 w-72 rounded-full bg-indigo-500/10 blur-3xl" />
             {children}
+        </div>
+    );
+}
+
+function ProductThumb({
+                          name,
+                          imageUrl,
+                      }: {
+    name?: string;
+    imageUrl?: string;
+}) {
+    const [imgError, setImgError] = React.useState(false);
+    const showImg = hasImage(imageUrl) && !imgError;
+
+    return (
+        <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-3xl border border-white/10 bg-white/[0.05]">
+            {showImg ? (
+                <img
+                    src={imageUrl}
+                    alt={name || "Product image"}
+                    className="h-full w-full object-cover"
+                    onError={() => setImgError(true)}
+                />
+            ) : (
+                <div className="grid h-full w-full place-items-center bg-white/[0.04] text-white/80">
+                    {name ? (
+                        <span className="text-sm font-semibold">{initials(name)}</span>
+                    ) : (
+                        <ImageIcon className="h-6 w-6 text-white/55" />
+                    )}
+                </div>
+            )}
         </div>
     );
 }
@@ -183,9 +235,7 @@ function ConfirmModal({
                                     className="grid h-10 w-10 place-items-center rounded-2xl border border-white/10 bg-white/[0.06] text-white/80 hover:bg-white/[0.10] transition"
                                     aria-label="Close"
                                 >
-                                    <Trash2 className="h-4 w-4 opacity-0" />
-                                    <span className="sr-only">Close</span>
-                                    <span aria-hidden className="text-lg leading-none">
+                  <span aria-hidden className="text-lg leading-none">
                     ×
                   </span>
                                 </button>
@@ -241,7 +291,6 @@ export default function CustomerCartPage() {
         name?: string;
     }>({ open: false });
 
-    // ✅ FIX: auth can be null (SSR-safe firebase.ts). Guard it.
     React.useEffect(() => {
         if (!auth) {
             setUid(null);
@@ -352,9 +401,12 @@ export default function CustomerCartPage() {
                 onClose={() => setConfirmRemove({ open: false })}
             />
 
-            {/* --- UI BELOW unchanged --- */}
-            <motion.div initial="hidden" animate="show" variants={stagger} className="mx-auto w-full max-w-6xl">
-                {/* Header */}
+            <motion.div
+                initial="hidden"
+                animate="show"
+                variants={stagger}
+                className="mx-auto w-full max-w-6xl space-y-6"
+            >
                 <motion.div variants={fadeUp}>
                     <GlassCard className="p-6 sm:p-7">
                         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
@@ -370,8 +422,12 @@ export default function CustomerCartPage() {
                                     </div>
 
                                     <div>
-                                        <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">Cart</h1>
-                                        <p className="mt-1 text-sm text-white/60">Review items before checkout.</p>
+                                        <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
+                                            Cart
+                                        </h1>
+                                        <p className="mt-1 text-sm text-white/60">
+                                            Review products and place your order.
+                                        </p>
                                     </div>
                                 </div>
 
@@ -400,25 +456,22 @@ export default function CustomerCartPage() {
                                     href="/customer/products"
                                     className={cx(
                                         "inline-flex items-center justify-center gap-2 rounded-2xl border px-4 py-2.5 text-sm font-semibold",
-                                        "border-white/10 bg-white/[0.06] text-white/90 hover:bg-white/[0.10]",
-                                        "transition motion-reduce:transition-none"
+                                        "border-white/10 bg-white/[0.06] text-white/90 hover:bg-white/[0.10]"
                                     )}
                                 >
                                     <ArrowLeft className="h-4 w-4" />
-                                    Continue shopping
+                                    Add product
                                 </Link>
 
                                 <button
                                     className={cx(
                                         "inline-flex items-center justify-center gap-2 rounded-2xl border px-4 py-2.5 text-sm font-semibold",
                                         "border-white/10 bg-white/[0.06] text-white/90 hover:bg-white/[0.10]",
-                                        "transition motion-reduce:transition-none",
                                         !items.length && "cursor-not-allowed opacity-50 hover:bg-white/[0.06]"
                                     )}
                                     onClick={() => setConfirmClear(true)}
                                     disabled={!items.length}
                                     type="button"
-                                    aria-disabled={!items.length}
                                 >
                                     <Trash2 className="h-4 w-4" />
                                     Clear
@@ -429,7 +482,7 @@ export default function CustomerCartPage() {
                 </motion.div>
 
                 {loading ? (
-                    <motion.div variants={fadeUp} className="mt-6 grid gap-3">
+                    <motion.div variants={fadeUp} className="grid gap-3">
                         <SkeletonRow />
                         <SkeletonRow />
                         <SkeletonRow />
@@ -438,8 +491,178 @@ export default function CustomerCartPage() {
 
                 {error ? <ErrorBanner message={error} /> : null}
 
-                {/* The rest of your UI remains unchanged */}
-                {/* ... */}
+                {!loading && (
+                    <div className="grid gap-6 lg:grid-cols-[1.6fr_0.9fr]">
+                        <motion.div variants={fadeUp} className="space-y-4">
+                            {!items.length ? (
+                                <GlassCard className="p-8 text-center">
+                                    <div className="mx-auto grid h-16 w-16 place-items-center rounded-3xl border border-white/10 bg-white/[0.05] text-white/75">
+                                        <ShoppingCart className="h-7 w-7" />
+                                    </div>
+                                    <h2 className="mt-4 text-xl font-semibold text-white">Your cart is empty</h2>
+                                    <p className="mt-2 text-sm text-white/60">
+                                        Add products to your cart, then place your order.
+                                    </p>
+                                    <Link
+                                        href="/customer/products"
+                                        className="mt-5 inline-flex items-center justify-center gap-2 rounded-2xl border border-white/10 bg-cyan-500/90 px-5 py-3 text-sm font-semibold text-slate-950 hover:bg-cyan-400 transition"
+                                    >
+                                        <Plus className="h-4 w-4" />
+                                        Add product
+                                    </Link>
+                                </GlassCard>
+                            ) : (
+                                items.map((item, index) => (
+                                    <motion.div
+                                        key={item.productId}
+                                        variants={fadeUp}
+                                        transition={{ delay: index * 0.03 }}
+                                    >
+                                        <GlassCard className="p-4 sm:p-5">
+                                            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                                                <div className="flex min-w-0 items-center gap-4">
+                                                    <ProductThumb name={item.name} imageUrl={item.imageUrl} />
+
+                                                    <div className="min-w-0">
+                                                        <div className="flex flex-wrap items-center gap-2">
+                                                            <h3 className="truncate text-base font-semibold text-white">
+                                                                {item.name}
+                                                            </h3>
+                                                            <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-1 text-[11px] text-white/60">
+                                <Store className="h-3.5 w-3.5" />
+                                Product
+                              </span>
+                                                        </div>
+
+                                                        <p className="mt-1 text-sm text-white/55">
+                                                            Unit price:{" "}
+                                                            <span className="font-medium text-white/85">
+                                {money(item.unitPrice)}
+                              </span>
+                                                        </p>
+                                                        <p className="mt-1 text-sm text-white/55">
+                                                            Line total:{" "}
+                                                            <span className="font-semibold text-cyan-200">
+                                {money(Number(item.unitPrice) * Number(item.qty))}
+                              </span>
+                                                        </p>
+                                                    </div>
+                                                </div>
+
+                                                <div className="flex flex-wrap items-center gap-3">
+                                                    <div className="inline-flex items-center rounded-2xl border border-white/10 bg-white/[0.05] p-1">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => dec(item.productId)}
+                                                            className="grid h-10 w-10 place-items-center rounded-xl text-white/80 hover:bg-white/[0.08]"
+                                                        >
+                                                            <Minus className="h-4 w-4" />
+                                                        </button>
+
+                                                        <div className="min-w-[48px] text-center text-sm font-semibold text-white">
+                                                            {item.qty}
+                                                        </div>
+
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => inc(item.productId)}
+                                                            className="grid h-10 w-10 place-items-center rounded-xl text-white/80 hover:bg-white/[0.08]"
+                                                        >
+                                                            <Plus className="h-4 w-4" />
+                                                        </button>
+                                                    </div>
+
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setConfirmRemove({
+                                                                open: true,
+                                                                productId: item.productId,
+                                                                name: item.name,
+                                                            })
+                                                        }
+                                                        className="inline-flex items-center justify-center gap-2 rounded-2xl border border-red-500/20 bg-red-500/10 px-4 py-2.5 text-sm font-semibold text-red-100 hover:bg-red-500/20 transition"
+                                                    >
+                                                        <Trash2 className="h-4 w-4" />
+                                                        Remove
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        </GlassCard>
+                                    </motion.div>
+                                ))
+                            )}
+                        </motion.div>
+
+                        <motion.div variants={fadeUp}>
+                            <GlassCard className="sticky top-24 p-5 sm:p-6">
+                                <div className="flex items-center gap-3">
+                                    <div className="grid h-11 w-11 place-items-center rounded-3xl border border-white/10 bg-white/[0.06] text-white/85">
+                                        <CreditCard className="h-5 w-5" />
+                                    </div>
+                                    <div>
+                                        <h2 className="text-lg font-semibold text-white">Order Summary</h2>
+                                        <p className="text-sm text-white/55">Ready to place your order</p>
+                                    </div>
+                                </div>
+
+                                <div className="mt-5 space-y-3">
+                                    <div className="flex items-center justify-between text-sm text-white/65">
+                                        <span>Items</span>
+                                        <span className="font-medium text-white/90">
+                      {itemCount} {pluralize(itemCount, "item")}
+                    </span>
+                                    </div>
+
+                                    <div className="flex items-center justify-between text-sm text-white/65">
+                                        <span>Assigned RDC</span>
+                                        <span className="font-medium capitalize text-white/90">{rdcId}</span>
+                                    </div>
+
+                                    <div className="flex items-center justify-between text-sm text-white/65">
+                                        <span>Status</span>
+                                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/20 bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-100">
+                      <BadgeCheck className="h-3.5 w-3.5" />
+                      Ready
+                    </span>
+                                    </div>
+
+                                    <div className="my-2 h-px bg-white/10" />
+
+                                    <div className="flex items-center justify-between">
+                                        <span className="text-sm text-white/65">Total</span>
+                                        <span className="text-2xl font-semibold tracking-tight text-white">
+                      {money(total)}
+                    </span>
+                                    </div>
+                                </div>
+
+                                <button
+                                    type="button"
+                                    onClick={goToCheckout}
+                                    disabled={!items.length}
+                                    className={cx(
+                                        "mt-6 inline-flex w-full items-center justify-center gap-2 rounded-2xl px-5 py-3.5 text-sm font-semibold transition",
+                                        "bg-cyan-500/90 text-slate-950 hover:bg-cyan-400",
+                                        !items.length && "cursor-not-allowed opacity-50 hover:bg-cyan-500/90"
+                                    )}
+                                >
+                                    <ShoppingCart className="h-4 w-4" />
+                                    Add Order
+                                    <ChevronRight className="h-4 w-4" />
+                                </button>
+
+                                <Link
+                                    href="/customer/products"
+                                    className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-white/10 bg-white/[0.06] px-5 py-3 text-sm font-semibold text-white/90 hover:bg-white/[0.10] transition"
+                                >
+                                    <Plus className="h-4 w-4" />
+                                    Add more products
+                                </Link>
+                            </GlassCard>
+                        </motion.div>
+                    </div>
+                )}
             </motion.div>
         </ProtectedRoute>
     );

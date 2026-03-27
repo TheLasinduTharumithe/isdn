@@ -3,7 +3,12 @@
 import * as React from "react";
 
 import ProtectedRoute from "@/components/ProtectedRoute";
-import { addProduct, listActiveProducts } from "@/services/products.service";
+import {
+    addProduct,
+    deleteProduct,
+    listProducts,
+    updateProduct,
+} from "@/services/products.service";
 import type { Product } from "@/types";
 
 import { AnimatePresence, motion } from "framer-motion";
@@ -27,6 +32,9 @@ import {
     Link as LinkIcon,
     ScanBarcode,
     Wallet,
+    Pencil,
+    Save,
+    Ban,
 } from "lucide-react";
 
 function money(n: number) {
@@ -37,8 +45,8 @@ function cx(...classes: Array<string | false | null | undefined>) {
     return classes.filter(Boolean).join(" ");
 }
 
-function isFinitePositive(n: number) {
-    return Number.isFinite(n) && n > 0;
+function isFinitePositiveOrZero(n: number) {
+    return Number.isFinite(n) && n >= 0;
 }
 
 function isDataImage(v: string) {
@@ -54,7 +62,6 @@ function isHttpUrl(v: string) {
     }
 }
 
-// ✅ FIX: missing helper (used in table fallback)
 function initials(name?: string) {
     const parts = (name || "").trim().split(/\s+/).filter(Boolean);
     const a = parts[0]?.[0] ?? "P";
@@ -62,7 +69,6 @@ function initials(name?: string) {
     return (a + b).toUpperCase();
 }
 
-/** Normalize avatar64 output (string OR object) -> string */
 function normalizeAvatar64Output(raw: any): string {
     if (typeof raw === "string") return raw;
 
@@ -83,7 +89,6 @@ function normalizeAvatar64Output(raw: any): string {
     throw new Error("Image conversion failed (unexpected avatar64 output).");
 }
 
-/** Convert File -> webp base64 dataUrl using avatar64 (client-side) */
 async function fileToWebpDataUrl(file: File, opts?: { size?: number; quality?: number }) {
     const size = opts?.size ?? 256;
     const quality = opts?.quality ?? 0.82;
@@ -159,9 +164,9 @@ function Badge({
 
     return (
         <span className={cx("inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold", cls)}>
-      {Icon ? <Icon className="h-3.5 w-3.5 opacity-90" /> : null}
+            {Icon ? <Icon className="h-3.5 w-3.5 opacity-90" /> : null}
             {children}
-    </span>
+        </span>
     );
 }
 
@@ -183,24 +188,6 @@ function Input({
                     props.className
                 )}
             />
-        </div>
-    );
-}
-
-function Select(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
-    return (
-        <div className="relative">
-            <select
-                {...props}
-                className={cx(
-                    "w-full appearance-none rounded-2xl border px-4 py-2.5 pr-10 text-sm text-white/90 outline-none",
-                    "border-white/10 bg-white/[0.04]",
-                    "focus:border-white/20 focus:bg-white/[0.06]",
-                    "transition-colors motion-reduce:transition-none",
-                    props.className
-                )}
-            />
-            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/55" />
         </div>
     );
 }
@@ -350,27 +337,25 @@ export default function HoProductsPage() {
     const [loading, setLoading] = React.useState(true);
     const [refreshing, setRefreshing] = React.useState(false);
     const [submitting, setSubmitting] = React.useState(false);
+    const [deletingId, setDeletingId] = React.useState<string | null>(null);
 
     const [error, setError] = React.useState<string | null>(null);
     const [success, setSuccess] = React.useState<string | null>(null);
 
     const [products, setProducts] = React.useState<Product[]>([]);
 
+    const [editingId, setEditingId] = React.useState<string | null>(null);
+
     const [name, setName] = React.useState("");
     const [sku, setSku] = React.useState("");
     const [category, setCategory] = React.useState("");
     const [price, setPrice] = React.useState<string>("");
-
-    // can be dataUrl OR https url OR empty string
     const [imageUrl, setImageUrl] = React.useState<string>("");
+    const [active, setActive] = React.useState(true);
 
-    // upload state
     const fileRef = React.useRef<HTMLInputElement | null>(null);
     const [imageBusy, setImageBusy] = React.useState(false);
 
-    const [active, setActive] = React.useState(true);
-
-    // table UX
     const [q, setQ] = React.useState("");
 
     const [touched, setTouched] = React.useState({
@@ -380,6 +365,8 @@ export default function HoProductsPage() {
         price: false,
         imageUrl: false,
     });
+
+    const isEditMode = Boolean(editingId);
 
     const resetNotices = React.useCallback(() => {
         setError(null);
@@ -391,6 +378,23 @@ export default function HoProductsPage() {
         fn();
     }, []);
 
+    const resetForm = React.useCallback(() => {
+        setEditingId(null);
+        setName("");
+        setSku("");
+        setCategory("");
+        setPrice("");
+        setImageUrl("");
+        setActive(true);
+        setTouched({
+            name: false,
+            sku: false,
+            category: false,
+            price: false,
+            imageUrl: false,
+        });
+    }, []);
+
     const load = React.useCallback(
         async (mode: "initial" | "refresh" = "refresh") => {
             safeSet(() => {
@@ -400,7 +404,7 @@ export default function HoProductsPage() {
             });
 
             try {
-                const list = await listActiveProducts();
+                const list = await listProducts();
                 safeSet(() => setProducts(list));
             } catch (e: any) {
                 safeSet(() => setError(e?.message ?? "Failed to load products."));
@@ -433,7 +437,6 @@ export default function HoProductsPage() {
         });
     }, [load, resetNotices, safeSet]);
 
-    // --- validation ---
     const p = Number(price);
 
     const nameErr =
@@ -460,8 +463,8 @@ export default function HoProductsPage() {
     const priceErr =
         touched.price && !String(price).trim()
             ? "Price is required."
-            : touched.price && !isFinitePositive(p)
-                ? "Price must be a valid positive number."
+            : touched.price && !isFinitePositiveOrZero(p)
+                ? "Price must be a valid number."
                 : null;
 
     const imageUrlErr =
@@ -500,6 +503,33 @@ export default function HoProductsPage() {
         }
     }
 
+    function startEdit(prod: Product) {
+        resetNotices();
+        setEditingId(String(prod.id ?? ""));
+        setName(prod.name ?? "");
+        setSku(prod.sku ?? "");
+        setCategory(prod.category ?? "");
+        setPrice(String(prod.price ?? ""));
+        setImageUrl(prod.imageUrl ?? "");
+        setActive(Boolean(prod.active));
+        setTouched({
+            name: false,
+            sku: false,
+            category: false,
+            price: false,
+            imageUrl: false,
+        });
+        window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function cancelEdit() {
+        resetForm();
+        setSuccess("Edit cancelled.");
+        window.setTimeout(() => {
+            if (mountedRef.current) setSuccess(null);
+        }, 1400);
+    }
+
     const submit = async (e: React.FormEvent) => {
         e.preventDefault();
         resetNotices();
@@ -510,8 +540,8 @@ export default function HoProductsPage() {
             setError("Please fill all required fields.");
             return;
         }
-        if (!isFinitePositive(p)) {
-            setError("Price must be a valid positive number.");
+        if (!isFinitePositiveOrZero(p)) {
+            setError("Price must be a valid number.");
             return;
         }
 
@@ -529,29 +559,24 @@ export default function HoProductsPage() {
                 category: category.trim(),
                 price: p,
                 active,
+                imageUrl: trimmedImage || undefined,
             };
 
-            if (trimmedImage) payload.imageUrl = trimmedImage;
+            if (isEditMode && editingId) {
+                await updateProduct(editingId, payload);
+                safeSet(() => setSuccess("Product updated successfully."));
+            } else {
+                await addProduct(payload);
+                safeSet(() => setSuccess("Product added successfully."));
+            }
 
-            await addProduct(payload);
-
-            safeSet(() => {
-                setSuccess("Product added successfully.");
-                setName("");
-                setSku("");
-                setCategory("");
-                setPrice("");
-                setImageUrl("");
-                setActive(true);
-                setTouched({ name: false, sku: false, category: false, price: false, imageUrl: false });
-            });
-
+            resetForm();
             await load("refresh");
         } catch (e: any) {
-            const msg = String(e?.message ?? "Failed to add product.");
+            const msg = String(e?.message ?? (isEditMode ? "Failed to update product." : "Failed to add product."));
             if (msg.toLowerCase().includes("unsupported field value") && msg.toLowerCase().includes("undefined")) {
                 setError(
-                    "Firestore rejected an undefined field. Make sure optional fields are empty or a valid value (not undefined)."
+                    "Firestore rejected an undefined field. Make sure optional fields are empty or a valid value."
                 );
             } else {
                 setError(msg);
@@ -560,6 +585,28 @@ export default function HoProductsPage() {
             setSubmitting(false);
         }
     };
+
+    async function handleDelete(prod: Product) {
+        const id = String(prod.id ?? "");
+        if (!id) return;
+
+        const ok = window.confirm(`Delete "${prod.name}"? This cannot be undone.`);
+        if (!ok) return;
+
+        resetNotices();
+        setDeletingId(id);
+
+        try {
+            await deleteProduct(id);
+            if (editingId === id) resetForm();
+            setSuccess("Product deleted successfully.");
+            await load("refresh");
+        } catch (e: any) {
+            setError(e?.message ?? "Failed to delete product.");
+        } finally {
+            setDeletingId(null);
+        }
+    }
 
     const filteredProducts = React.useMemo(() => {
         const query = q.trim().toLowerCase();
@@ -573,13 +620,11 @@ export default function HoProductsPage() {
     return (
         <ProtectedRoute allowRoles={["ho"]}>
             <div className="relative mx-auto w-full max-w-6xl space-y-6">
-                {/* Ambient */}
                 <div className="pointer-events-none absolute inset-x-0 -top-10 -z-10 mx-auto h-80 max-w-6xl">
                     <div className="absolute left-1/2 top-0 h-72 w-72 -translate-x-1/2 rounded-full bg-cyan-500/10 blur-3xl" />
                     <div className="absolute right-8 top-12 h-72 w-72 rounded-full bg-indigo-500/10 blur-3xl" />
                 </div>
 
-                {/* Header */}
                 <motion.section
                     initial={{ opacity: 0, y: 10, filter: "blur(12px)" }}
                     animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
@@ -590,26 +635,26 @@ export default function HoProductsPage() {
                         <div className="space-y-2">
                             <div className="flex flex-wrap items-center gap-2">
                                 <Badge icon={BadgeCheck}>Head Office</Badge>
-                                <Badge tone="info" icon={Sparkles}>
-                                    Product Catalog
-                                </Badge>
+                                <Badge tone="info" icon={Sparkles}>Product Catalog</Badge>
                                 <Badge icon={Boxes}>Inventory-ready</Badge>
                             </div>
 
                             <div className="flex items-center gap-3">
-                <span className="grid h-11 w-11 place-items-center rounded-3xl border border-white/12 bg-white/[0.06] text-white/90">
-                  <Package className="h-5 w-5" />
-                </span>
+                                <span className="grid h-11 w-11 place-items-center rounded-3xl border border-white/12 bg-white/[0.06] text-white/90">
+                                    <Package className="h-5 w-5" />
+                                </span>
                                 <div>
                                     <h1 className="text-2xl font-semibold text-white sm:text-3xl">Product Management</h1>
-                                    <p className="mt-1 text-sm text-white/70">Add and manage products available to customers.</p>
+                                    <p className="mt-1 text-sm text-white/70">
+                                        Add, update, and delete products available to customers.
+                                    </p>
                                 </div>
                             </div>
                         </div>
 
                         <div className="flex items-center gap-2">
                             <Badge>
-                                Active products: <span className="ml-1 text-white">{loading ? "…" : products.length}</span>
+                                Total products: <span className="ml-1 text-white">{loading ? "…" : products.length}</span>
                             </Badge>
                             <PillButton
                                 onClick={onRefresh}
@@ -622,18 +667,12 @@ export default function HoProductsPage() {
                     </div>
                 </motion.section>
 
-                {/* Notices */}
                 <AnimatePresence>
-                    {error ? (
-                        <Notice key="err" tone="error" message={error} onClose={() => setError(null)} />
-                    ) : null}
-                    {success ? (
-                        <Notice key="ok" tone="success" message={success} onClose={() => setSuccess(null)} />
-                    ) : null}
+                    {error ? <Notice key="err" tone="error" message={error} onClose={() => setError(null)} /> : null}
+                    {success ? <Notice key="ok" tone="success" message={success} onClose={() => setSuccess(null)} /> : null}
                 </AnimatePresence>
 
                 <div className="grid gap-6 lg:grid-cols-3">
-                    {/* Form */}
                     <motion.div
                         initial={{ opacity: 0, y: 12, filter: "blur(12px)" }}
                         animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
@@ -643,16 +682,22 @@ export default function HoProductsPage() {
                         <GlassCard className="p-5 sm:p-6" tone="strong">
                             <div className="flex items-start justify-between gap-3">
                                 <div>
-                                    <h2 className="text-lg font-semibold text-white">Add product</h2>
+                                    <h2 className="text-lg font-semibold text-white">
+                                        {isEditMode ? "Update product" : "Add product"}
+                                    </h2>
                                     <p className="mt-1 text-sm text-white/70">
-                                        Fill the details below. Optional fields can be left empty.
+                                        {isEditMode
+                                            ? "Edit selected product details and save changes."
+                                            : "Fill the details below to create a new product."}
                                     </p>
                                 </div>
-                                <Badge icon={BadgeCheck}>HO</Badge>
+                                <Badge icon={isEditMode ? Pencil : BadgeCheck}>
+                                    {isEditMode ? "Edit mode" : "HO"}
+                                </Badge>
                             </div>
 
                             <form onSubmit={submit} className="mt-5 space-y-4">
-                                <Field label="Name" required error={nameErr} hint="Shown to customers on the product list.">
+                                <Field label="Name" required error={nameErr}>
                                     <Input
                                         icon={Package}
                                         value={name}
@@ -663,7 +708,7 @@ export default function HoProductsPage() {
                                     />
                                 </Field>
 
-                                <Field label="SKU" required error={skuErr} hint="Internal identifier (should be unique).">
+                                <Field label="SKU" required error={skuErr}>
                                     <Input
                                         icon={ScanBarcode}
                                         value={sku}
@@ -674,7 +719,7 @@ export default function HoProductsPage() {
                                     />
                                 </Field>
 
-                                <Field label="Category" required error={categoryErr} hint="Used for filtering and grouping.">
+                                <Field label="Category" required error={categoryErr}>
                                     <Input
                                         icon={Tag}
                                         value={category}
@@ -685,7 +730,7 @@ export default function HoProductsPage() {
                                     />
                                 </Field>
 
-                                <Field label="Price (LKR)" required error={priceErr} hint="Customers will see this price.">
+                                <Field label="Price (LKR)" required error={priceErr}>
                                     <Input
                                         icon={Wallet}
                                         type="number"
@@ -700,17 +745,15 @@ export default function HoProductsPage() {
                                     />
                                 </Field>
 
-                                {/* Product image upload */}
                                 <Field
                                     label="Product image"
-                                    hint="Upload is converted to WebP base64 and stored in Firestore (no Storage)."
+                                    hint="Upload is converted to WebP base64 and stored in Firestore."
                                     error={imageUrlErr}
                                 >
                                     <div className="rounded-3xl border border-white/10 bg-white/[0.05] p-4">
                                         <div className="flex items-center gap-4">
                                             <div className="relative h-16 w-16 overflow-hidden rounded-3xl border border-white/10 bg-black/20">
                                                 {imageUrl ? (
-                                                    // eslint-disable-next-line @next/next/no-img-element
                                                     <img src={imageUrl} alt="Preview" className="h-full w-full object-cover" />
                                                 ) : (
                                                     <div className="grid h-full w-full place-items-center text-xs font-semibold text-white/70">
@@ -726,7 +769,7 @@ export default function HoProductsPage() {
                                             </div>
 
                                             <div className="flex-1">
-                                                <div className="text-sm font-semibold text-white">Upload image (avatar64)</div>
+                                                <div className="text-sm font-semibold text-white">Upload image</div>
                                                 <div className="mt-1 text-xs text-white/60">Choose an image to compress client-side.</div>
 
                                                 <div className="mt-3 flex flex-wrap gap-2">
@@ -765,10 +808,9 @@ export default function HoProductsPage() {
                                             </div>
                                         </div>
 
-                                        {/* Optional external URL support */}
                                         <div className="mt-4">
                                             <div className="flex items-center justify-between gap-3">
-                                                <div className="text-sm font-medium text-white/85">Or external image URL (optional)</div>
+                                                <div className="text-sm font-medium text-white/85">Or external image URL</div>
                                                 <Badge icon={LinkIcon}>http(s)</Badge>
                                             </div>
 
@@ -782,10 +824,6 @@ export default function HoProductsPage() {
                                                     disabled={imageBusy || submitting}
                                                     className={cx(imageUrlErr && "border-rose-300/30")}
                                                 />
-                                            </div>
-
-                                            <div className="mt-2 text-xs text-white/55">
-                                                Leave empty if using upload. Only http(s) URLs are allowed.
                                             </div>
                                         </div>
                                     </div>
@@ -813,26 +851,30 @@ export default function HoProductsPage() {
                                     {submitting ? (
                                         <>
                                             <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
-                                            Saving…
+                                            {isEditMode ? "Updating…" : "Saving…"}
+                                        </>
+                                    ) : isEditMode ? (
+                                        <>
+                                            <Save className="h-4 w-4" />
+                                            Update product
                                         </>
                                     ) : (
                                         <>
                                             <Plus className="h-4 w-4" />
-                                            Add product <span aria-hidden className="text-black/50">→</span>
+                                            Add product
                                         </>
                                     )}
                                 </PrimaryButton>
 
-                                {hasFieldErrors ? (
-                                    <div className="text-xs text-rose-200/90">
-                                        Please fix the highlighted fields before submitting.
-                                    </div>
+                                {isEditMode ? (
+                                    <PillButton onClick={cancelEdit} icon={Ban} className="w-full justify-center">
+                                        Cancel edit
+                                    </PillButton>
                                 ) : null}
                             </form>
                         </GlassCard>
                     </motion.div>
 
-                    {/* Product List */}
                     <motion.div
                         initial={{ opacity: 0, y: 12, filter: "blur(12px)" }}
                         animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
@@ -844,9 +886,7 @@ export default function HoProductsPage() {
                                 <div>
                                     <h2 className="text-lg font-semibold text-white">Products</h2>
                                     <p className="mt-1 text-sm text-white/70">
-                                        Showing{" "}
-                                        <span className="font-semibold text-white">{loading ? "…" : filteredProducts.length}</span>{" "}
-                                        active product{!loading && filteredProducts.length === 1 ? "" : "s"}.
+                                        Showing <span className="font-semibold text-white">{loading ? "…" : filteredProducts.length}</span> products.
                                     </p>
                                 </div>
 
@@ -867,7 +907,7 @@ export default function HoProductsPage() {
                             </div>
 
                             <div className="overflow-x-auto">
-                                <table className="w-full min-w-[980px] text-sm">
+                                <table className="w-full min-w-[1180px] text-sm">
                                     <thead className="sticky top-0 z-10 bg-black/40 backdrop-blur">
                                     <tr className="text-left text-white/70">
                                         <th className="px-5 py-3 font-semibold">Image</th>
@@ -876,6 +916,7 @@ export default function HoProductsPage() {
                                         <th className="px-5 py-3 font-semibold">Category</th>
                                         <th className="px-5 py-3 font-semibold">Price</th>
                                         <th className="px-5 py-3 font-semibold">Active</th>
+                                        <th className="px-5 py-3 font-semibold">Actions</th>
                                     </tr>
                                     </thead>
 
@@ -883,77 +924,89 @@ export default function HoProductsPage() {
                                     {loading ? (
                                         Array.from({ length: 6 }).map((_, i) => (
                                             <tr key={i} className="hover:bg-white/5">
-                                                <td className="px-5 py-4">
-                                                    <div className="h-11 w-11 animate-pulse rounded-3xl bg-white/10 motion-reduce:animate-none" />
-                                                </td>
-                                                <td className="px-5 py-4">
-                                                    <div className="h-4 w-44 animate-pulse rounded bg-white/10 motion-reduce:animate-none" />
-                                                </td>
-                                                <td className="px-5 py-4">
-                                                    <div className="h-4 w-28 animate-pulse rounded bg-white/10 motion-reduce:animate-none" />
-                                                </td>
-                                                <td className="px-5 py-4">
-                                                    <div className="h-4 w-32 animate-pulse rounded bg-white/10 motion-reduce:animate-none" />
-                                                </td>
-                                                <td className="px-5 py-4">
-                                                    <div className="h-4 w-24 animate-pulse rounded bg-white/10 motion-reduce:animate-none" />
-                                                </td>
-                                                <td className="px-5 py-4">
-                                                    <div className="h-4 w-16 animate-pulse rounded bg-white/10 motion-reduce:animate-none" />
-                                                </td>
+                                                <td className="px-5 py-4"><div className="h-11 w-11 animate-pulse rounded-3xl bg-white/10" /></td>
+                                                <td className="px-5 py-4"><div className="h-4 w-44 animate-pulse rounded bg-white/10" /></td>
+                                                <td className="px-5 py-4"><div className="h-4 w-28 animate-pulse rounded bg-white/10" /></td>
+                                                <td className="px-5 py-4"><div className="h-4 w-32 animate-pulse rounded bg-white/10" /></td>
+                                                <td className="px-5 py-4"><div className="h-4 w-24 animate-pulse rounded bg-white/10" /></td>
+                                                <td className="px-5 py-4"><div className="h-4 w-16 animate-pulse rounded bg-white/10" /></td>
+                                                <td className="px-5 py-4"><div className="h-10 w-40 animate-pulse rounded bg-white/10" /></td>
                                             </tr>
                                         ))
                                     ) : filteredProducts.length ? (
-                                        filteredProducts.map((prod, idx) => (
-                                            <motion.tr
-                                                key={prod.id}
-                                                initial={{ opacity: 0, y: 6 }}
-                                                animate={{ opacity: 1, y: 0 }}
-                                                transition={{ duration: 0.18, delay: Math.min(idx * 0.02, 0.18) }}
-                                                className="hover:bg-white/[0.05]"
-                                            >
-                                                <td className="px-5 py-3">
-                                                    <div className="h-11 w-11 overflow-hidden rounded-3xl border border-white/10 bg-white/5">
-                                                        {prod.imageUrl ? (
-                                                            // eslint-disable-next-line @next/next/no-img-element
-                                                            <img src={prod.imageUrl} alt={prod.name} className="h-full w-full object-cover" />
-                                                        ) : (
-                                                            <div className="grid h-full w-full place-items-center text-[11px] font-semibold text-white/70">
-                                                                {initials(prod.name)}
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                </td>
-                                                <td className="px-5 py-3">
-                                                    <div className="font-semibold text-white">{prod.name}</div>
-                                                    <div className="mt-0.5 text-xs text-white/50">{prod.id}</div>
-                                                </td>
-                                                <td className="px-5 py-3 text-white/75">{prod.sku}</td>
-                                                <td className="px-5 py-3 text-white/75">{prod.category}</td>
-                                                <td className="px-5 py-3 text-white/80">{money(prod.price)}</td>
-                                                <td className="px-5 py-3">
-                                                    <Badge
-                                                        tone={prod.active ? "ok" : "bad"}
-                                                        icon={prod.active ? CheckCircle2 : TriangleAlert}
-                                                    >
-                                                        {prod.active ? "Yes" : "No"}
-                                                    </Badge>
-                                                </td>
-                                            </motion.tr>
-                                        ))
+                                        filteredProducts.map((prod, idx) => {
+                                            const rowEditing = editingId === prod.id;
+                                            const rowDeleting = deletingId === prod.id;
+
+                                            return (
+                                                <motion.tr
+                                                    key={prod.id}
+                                                    initial={{ opacity: 0, y: 6 }}
+                                                    animate={{ opacity: 1, y: 0 }}
+                                                    transition={{ duration: 0.18, delay: Math.min(idx * 0.02, 0.18) }}
+                                                    className={cx(
+                                                        "hover:bg-white/[0.05]",
+                                                        rowEditing && "bg-cyan-500/[0.08]"
+                                                    )}
+                                                >
+                                                    <td className="px-5 py-3">
+                                                        <div className="h-11 w-11 overflow-hidden rounded-3xl border border-white/10 bg-white/5">
+                                                            {prod.imageUrl ? (
+                                                                <img src={prod.imageUrl} alt={prod.name} className="h-full w-full object-cover" />
+                                                            ) : (
+                                                                <div className="grid h-full w-full place-items-center text-[11px] font-semibold text-white/70">
+                                                                    {initials(prod.name)}
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    </td>
+                                                    <td className="px-5 py-3">
+                                                        <div className="font-semibold text-white">{prod.name}</div>
+                                                        <div className="mt-0.5 text-xs text-white/50">{prod.id}</div>
+                                                    </td>
+                                                    <td className="px-5 py-3 text-white/75">{prod.sku}</td>
+                                                    <td className="px-5 py-3 text-white/75">{prod.category}</td>
+                                                    <td className="px-5 py-3 text-white/80">{money(prod.price)}</td>
+                                                    <td className="px-5 py-3">
+                                                        <Badge
+                                                            tone={prod.active ? "ok" : "bad"}
+                                                            icon={prod.active ? CheckCircle2 : TriangleAlert}
+                                                        >
+                                                            {prod.active ? "Yes" : "No"}
+                                                        </Badge>
+                                                    </td>
+                                                    <td className="px-5 py-3">
+                                                        <div className="flex items-center gap-2">
+                                                            <PillButton
+                                                                onClick={() => startEdit(prod)}
+                                                                icon={Pencil}
+                                                                disabled={rowDeleting}
+                                                                className="border-cyan-300/20 bg-cyan-500/10 text-cyan-100 hover:bg-cyan-500/20"
+                                                            >
+                                                                Edit
+                                                            </PillButton>
+
+                                                            <PillButton
+                                                                onClick={() => void handleDelete(prod)}
+                                                                icon={rowDeleting ? Loader2 : Trash2}
+                                                                disabled={rowDeleting}
+                                                                className="border-rose-300/20 bg-rose-500/10 text-rose-50 hover:bg-rose-500/20"
+                                                            >
+                                                                {rowDeleting ? "Deleting…" : "Delete"}
+                                                            </PillButton>
+                                                        </div>
+                                                    </td>
+                                                </motion.tr>
+                                            );
+                                        })
                                     ) : (
                                         <tr>
-                                            <td colSpan={6} className="px-5 py-10 text-center">
+                                            <td colSpan={7} className="px-5 py-10 text-center">
                                                 <div className="mx-auto max-w-md">
                                                     <Badge icon={Package}>Empty</Badge>
                                                     <div className="mt-3 text-base font-semibold text-white">No products found</div>
                                                     <div className="mt-1 text-sm text-white/70">
-                                                        Add your first product using the form on the left. It will appear here once saved.
-                                                    </div>
-                                                    <div className="mt-4 flex items-center justify-center gap-2">
-                                                        <PillButton onClick={onRefresh} icon={RefreshCw}>
-                                                            Reload
-                                                        </PillButton>
+                                                        Add your first product using the form on the left.
                                                     </div>
                                                 </div>
                                             </td>
@@ -964,19 +1017,11 @@ export default function HoProductsPage() {
                             </div>
 
                             <div className="border-t border-white/10 p-4 text-xs text-white/45">
-                                Tip: Use search to quickly find by name/SKU/category. Images can be base64 (upload) or http(s) URL.
+                                Tip: Click Edit to load a product into the form. Use Delete to permanently remove it.
                             </div>
                         </GlassCard>
                     </motion.div>
                 </div>
-
-                <style jsx>{`
-                    @media (prefers-reduced-motion: reduce) {
-                        :global(.animate-pulse) {
-                            animation: none !important;
-                        }
-                    }
-                `}</style>
             </div>
         </ProtectedRoute>
     );

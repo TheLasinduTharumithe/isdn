@@ -1,9 +1,8 @@
-// src/app/page.tsx
 "use client";
 
 import Link from "next/link";
 import * as React from "react";
-import { motion, useMotionValue, useSpring, useReducedMotion } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 import {
   ArrowRight,
   ShieldCheck,
@@ -25,53 +24,6 @@ function cx(...classes: Array<string | false | null | undefined>) {
   return classes.filter(Boolean).join(" ");
 }
 
-/* ----------------------------- Premium Cursor ----------------------------- */
-function FancyCursor() {
-  const reduce = useReducedMotion();
-
-  const x = useMotionValue(-100);
-  const y = useMotionValue(-100);
-
-  const sx = useSpring(x, { stiffness: 800, damping: 45, mass: 0.55 });
-  const sy = useSpring(y, { stiffness: 800, damping: 45, mass: 0.55 });
-
-  React.useEffect(() => {
-    if (reduce) return;
-    const onMove = (e: MouseEvent) => {
-      x.set(e.clientX);
-      y.set(e.clientY);
-    };
-    window.addEventListener("mousemove", onMove, { passive: true });
-    return () => window.removeEventListener("mousemove", onMove);
-  }, [reduce, x, y]);
-
-  if (reduce) return null;
-
-  return (
-      <>
-        {/* core */}
-        <motion.div
-            aria-hidden
-            className="pointer-events-none fixed left-0 top-0 z-[9999] h-2.5 w-2.5 rounded-full bg-cyan-200/95 mix-blend-screen"
-            style={{ x: sx, y: sy, translateX: "-50%", translateY: "-50%" }}
-        />
-        {/* halo */}
-        <motion.div
-            aria-hidden
-            className="pointer-events-none fixed left-0 top-0 z-[9998] h-12 w-12 rounded-full border border-white/10 bg-white/[0.05] backdrop-blur-md mix-blend-screen"
-            style={{ x: sx, y: sy, translateX: "-50%", translateY: "-50%" }}
-        />
-        {/* soft glow */}
-        <motion.div
-            aria-hidden
-            className="pointer-events-none fixed left-0 top-0 z-[9997] h-24 w-24 rounded-full bg-cyan-400/10 blur-2xl mix-blend-screen"
-            style={{ x: sx, y: sy, translateX: "-50%", translateY: "-50%" }}
-        />
-      </>
-  );
-}
-
-/* ----------------------------- Anim presets ------------------------------ */
 const fadeUp = {
   hidden: { opacity: 0, y: 16, filter: "blur(10px)" },
   show: { opacity: 1, y: 0, filter: "blur(0px)" },
@@ -153,49 +105,39 @@ function FeatureCard({
   );
 }
 
-/** tiny helper for 3D tilt on the preview panel */
-function useTilt(max = 7) {
-  const reduce = useReducedMotion();
-  const ref = React.useRef<HTMLDivElement | null>(null);
-  const [style, setStyle] = React.useState<React.CSSProperties>({});
-
-  React.useEffect(() => {
-    if (reduce) return;
-    const el = ref.current;
-    if (!el) return;
-
-    const onMove = (e: MouseEvent) => {
-      const r = el.getBoundingClientRect();
-      const px = (e.clientX - r.left) / r.width;
-      const py = (e.clientY - r.top) / r.height;
-      const rx = (py - 0.5) * -max;
-      const ry = (px - 0.5) * max;
-      setStyle({ transform: `perspective(900px) rotateX(${rx}deg) rotateY(${ry}deg)` });
-    };
-    const onLeave = () => setStyle({ transform: "perspective(900px) rotateX(0deg) rotateY(0deg)" });
-
-    el.addEventListener("mousemove", onMove);
-    el.addEventListener("mouseleave", onLeave);
-    return () => {
-      el.removeEventListener("mousemove", onMove);
-      el.removeEventListener("mouseleave", onLeave);
-    };
-  }, [reduce, max]);
-
-  return { ref, style };
-}
-
 export default function HomePage() {
   const reduce = useReducedMotion();
-  const tilt = useTilt(8);
+
+  const [previewStyle, setPreviewStyle] = React.useState<React.CSSProperties>({
+    transform: "perspective(900px) rotateX(0deg) rotateY(0deg)",
+  });
+
+  const handlePreviewMouseMove = React.useCallback(
+      (e: React.MouseEvent<HTMLDivElement>) => {
+        if (reduce) return;
+
+        const rect = e.currentTarget.getBoundingClientRect();
+        const px = (e.clientX - rect.left) / rect.width;
+        const py = (e.clientY - rect.top) / rect.height;
+        const rx = (py - 0.5) * -8;
+        const ry = (px - 0.5) * 8;
+
+        setPreviewStyle({
+          transform: `perspective(900px) rotateX(${rx}deg) rotateY(${ry}deg)`,
+        });
+      },
+      [reduce]
+  );
+
+  const handlePreviewMouseLeave = React.useCallback(() => {
+    setPreviewStyle({
+      transform: "perspective(900px) rotateX(0deg) rotateY(0deg)",
+    });
+  }, []);
 
   return (
-      <div className="relative space-y-12 cursor-none">
-        <FancyCursor />
-
-        {/* GLOBAL premium backdrop (page-scoped; layout already has bg too) */}
+      <div className="relative space-y-12">
         <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
-          {/* moving orb */}
           <motion.div
               className="absolute -top-48 left-[-15%] h-[680px] w-[680px] rounded-full bg-cyan-500/10 blur-[140px]"
               animate={reduce ? undefined : { x: [0, 40, 0], y: [0, 18, 0] }}
@@ -207,23 +149,15 @@ export default function HomePage() {
               transition={{ duration: 12, repeat: Infinity, ease: "easeInOut" }}
           />
 
-          {/* subtle grid */}
           <div className="absolute inset-0 opacity-[0.55] [background-image:linear-gradient(to_right,rgba(255,255,255,0.04)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,255,255,0.03)_1px,transparent_1px)] [background-size:56px_56px]" />
-
-          {/* vignette */}
           <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_0%,rgba(0,0,0,0.65)_80%)]" />
-
-          {/* noise (CSS-only) */}
           <div className="absolute inset-0 opacity-[0.08] mix-blend-overlay [background-image:url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22160%22 height=%22160%22%3E%3Cfilter id=%22n%22%3E%3CfeTurbulence type=%22fractalNoise%22 baseFrequency=%220.9%22 numOctaves=%223%22 stitchTiles=%22stitch%22/%3E%3C/filter%3E%3Crect width=%22160%22 height=%22160%22 filter=%22url(%23n)%22 opacity=%220.35%22/%3E%3C/svg%3E')]" />
         </div>
 
-        {/* HERO */}
         <section className="relative overflow-hidden rounded-[28px] border border-white/10 bg-white/[0.03] shadow-[0_35px_110px_-70px_rgba(0,0,0,0.95)] backdrop-blur-xl">
-          {/* inner top gloss */}
           <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-white/[0.10] to-transparent" />
 
           <div className="relative grid gap-10 p-6 sm:p-10 lg:grid-cols-2 lg:items-center">
-            {/* Left */}
             <motion.div initial="hidden" animate="show" variants={stagger} className="space-y-6">
               <motion.div variants={fadeUp} className="flex flex-wrap gap-2">
                 <Badge icon={Sparkles} text="Premium • Liquid Glass UI" />
@@ -238,9 +172,12 @@ export default function HomePage() {
                 ISDN — IslandLink Sales Distribution Network
               </motion.h1>
 
-              <motion.p variants={fadeUp} className="text-pretty text-base leading-relaxed text-white/65 sm:text-lg">
-                A modern platform to manage products, orders, payments, inventory and logistics tracking—designed with a
-                premium enterprise experience.
+              <motion.p
+                  variants={fadeUp}
+                  className="text-pretty text-base leading-relaxed text-white/65 sm:text-lg"
+              >
+                A modern platform to manage products, orders, payments, inventory and logistics
+                tracking—designed with a premium enterprise experience.
               </motion.p>
 
               <motion.div variants={fadeUp} className="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -275,7 +212,9 @@ export default function HomePage() {
                   Create account
                 </Link>
 
-                <div className="text-xs text-white/55 sm:pl-2">Secure access • Premium dashboards</div>
+                <div className="text-xs text-white/55 sm:pl-2">
+                  Secure access • Premium dashboards
+                </div>
               </motion.div>
 
               <motion.div variants={fadeUp} className="grid gap-3 pt-1 sm:grid-cols-3">
@@ -311,7 +250,6 @@ export default function HomePage() {
               </motion.div>
             </motion.div>
 
-            {/* Right Preview */}
             <motion.div
                 initial={{ opacity: 0, y: 18, filter: "blur(12px)" }}
                 animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
@@ -319,11 +257,11 @@ export default function HomePage() {
                 className="lg:pl-6"
             >
               <div
-                  ref={tilt.ref}
-                  style={tilt.style}
+                  onMouseMove={handlePreviewMouseMove}
+                  onMouseLeave={handlePreviewMouseLeave}
+                  style={previewStyle}
                   className="rounded-[26px] border border-white/10 bg-gradient-to-b from-white/[0.10] to-white/[0.04] p-5 shadow-[0_30px_90px_-60px_rgba(0,0,0,0.95)] backdrop-blur-xl transition-transform"
               >
-                {/* top chrome */}
                 <div className="flex items-center justify-between pb-4">
                   <div className="flex items-center gap-2">
                     <div className="h-2.5 w-2.5 rounded-full bg-rose-400/70" />
@@ -342,7 +280,6 @@ export default function HomePage() {
                     <StatCard icon={LineChart} label="Sales" value="LKR 6.2M" note="Net revenue" />
                   </div>
 
-                  {/* lifecycle */}
                   <motion.div variants={fadeUp} className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
                     <div className="flex items-center justify-between">
                       <div>
@@ -380,7 +317,6 @@ export default function HomePage() {
                     </div>
                   </motion.div>
 
-                  {/* logistics */}
                   <motion.div variants={fadeUp} className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
                     <div className="flex items-center justify-between">
                       <div>
@@ -424,7 +360,6 @@ export default function HomePage() {
           </div>
         </section>
 
-        {/* FEATURES */}
         <section className="grid gap-6 lg:grid-cols-12">
           <motion.div
               initial="hidden"
@@ -455,19 +390,30 @@ export default function HomePage() {
               variants={stagger}
               className="lg:col-span-7"
           >
-            <motion.div variants={fadeUp} className="rounded-[28px] border border-white/10 bg-white/[0.03] p-6 backdrop-blur-xl sm:p-8">
+            <motion.div
+                variants={fadeUp}
+                className="rounded-[28px] border border-white/10 bg-white/[0.03] p-6 backdrop-blur-xl sm:p-8"
+            >
               <div className="space-y-2">
                 <h3 className="text-lg font-semibold text-white">Get started in minutes</h3>
-                <p className="text-sm text-white/60">Sign in to access your role dashboard, or create an account.</p>
+                <p className="text-sm text-white/60">
+                  Sign in to access your role dashboard, or create an account.
+                </p>
               </div>
 
               <div className="mt-6 grid gap-4 sm:grid-cols-2">
-                <motion.div whileHover={{ y: -3 }} transition={{ type: "spring", stiffness: 320, damping: 25 }} className="rounded-2xl border border-white/10 bg-white/[0.04] p-5">
+                <motion.div
+                    whileHover={{ y: -3 }}
+                    transition={{ type: "spring", stiffness: 320, damping: 25 }}
+                    className="rounded-2xl border border-white/10 bg-white/[0.04] p-5"
+                >
                   <div className="flex items-center gap-2 text-sm font-semibold text-white/90">
                     <Lock className="h-4 w-4 text-cyan-200/90" />
                     Already have an account?
                   </div>
-                  <div className="mt-1 text-sm text-white/60">Access your dashboard and continue your workflow.</div>
+                  <div className="mt-1 text-sm text-white/60">
+                    Access your dashboard and continue your workflow.
+                  </div>
                   <Link
                       href="/login"
                       className="mt-4 inline-flex w-full items-center justify-center rounded-2xl border border-white/10 bg-white/[0.08] px-4 py-2.5 text-sm font-semibold text-white hover:bg-white/[0.12] transition-colors motion-reduce:transition-none"
@@ -476,12 +422,18 @@ export default function HomePage() {
                   </Link>
                 </motion.div>
 
-                <motion.div whileHover={{ y: -3 }} transition={{ type: "spring", stiffness: 320, damping: 25 }} className="rounded-2xl border border-white/10 bg-white/[0.04] p-5">
+                <motion.div
+                    whileHover={{ y: -3 }}
+                    transition={{ type: "spring", stiffness: 320, damping: 25 }}
+                    className="rounded-2xl border border-white/10 bg-white/[0.04] p-5"
+                >
                   <div className="flex items-center gap-2 text-sm font-semibold text-white/90">
                     <Sparkles className="h-4 w-4 text-cyan-200/90" />
                     New to ISDN?
                   </div>
-                  <div className="mt-1 text-sm text-white/60">Register your role and start managing operations.</div>
+                  <div className="mt-1 text-sm text-white/60">
+                    Register your role and start managing operations.
+                  </div>
                   <Link
                       href="/register"
                       className="mt-4 inline-flex w-full items-center justify-center rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm font-semibold text-white/90 hover:bg-white/[0.07] transition-colors motion-reduce:transition-none"
@@ -494,8 +446,12 @@ export default function HomePage() {
               <div className="mt-6 rounded-2xl border border-white/10 bg-gradient-to-r from-cyan-400/10 to-indigo-400/10 p-5">
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                   <div>
-                    <div className="text-sm font-semibold text-white/90">Secure, scalable, production-ready</div>
-                    <div className="text-sm text-white/60">Clean architecture with protected routing + service layer.</div>
+                    <div className="text-sm font-semibold text-white/90">
+                      Secure, scalable, production-ready
+                    </div>
+                    <div className="text-sm text-white/60">
+                      Clean architecture with protected routing + service layer.
+                    </div>
                   </div>
                   <Link
                       href="/register"
@@ -513,7 +469,9 @@ export default function HomePage() {
                   <Zap className="h-4 w-4 text-cyan-200/90" />
                   Responsive UI
                 </div>
-                <div className="mt-1 text-sm text-white/60">Premium spacing and readable layouts for mobile + desktop.</div>
+                <div className="mt-1 text-sm text-white/60">
+                  Premium spacing and readable layouts for mobile + desktop.
+                </div>
               </div>
 
               <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 backdrop-blur">
@@ -521,13 +479,14 @@ export default function HomePage() {
                   <ShieldCheck className="h-4 w-4 text-cyan-200/90" />
                   Clean structure
                 </div>
-                <div className="mt-1 text-sm text-white/60">Reusable components with minimal, production-ready complexity.</div>
+                <div className="mt-1 text-sm text-white/60">
+                  Reusable components with minimal, production-ready complexity.
+                </div>
               </div>
             </div>
           </motion.div>
         </section>
 
-        {/* FOOTER */}
         <footer className="pb-6 pt-2">
           <div className="flex flex-col gap-2 border-t border-white/10 pt-6 text-xs text-white/50 sm:flex-row sm:items-center sm:justify-between">
             <div>© {new Date().getFullYear()} ISDN. All rights reserved.</div>

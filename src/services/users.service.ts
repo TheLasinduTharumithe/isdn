@@ -2,97 +2,135 @@
 
 import { db } from "@/lib/firebase";
 import {
+    collection,
+    deleteDoc,
     doc,
     getDoc,
-    setDoc,
-    serverTimestamp,
-    collection,
     getDocs,
     query,
-    where,
+    serverTimestamp,
+    setDoc,
     updateDoc,
-    deleteDoc,
+    where,
+    type Timestamp,
+    type FieldValue,
+    type QueryDocumentSnapshot,
+    type DocumentData,
 } from "firebase/firestore";
 
 import type { Role, UserDoc } from "@/types";
 
 const USERS_COL = "users";
 
-/**
- * IMPORTANT:
- * Your UserDoc type currently does NOT include avatarBase64 (based on build error).
- * We still support storing avatarBase64 in Firestore by extending the type locally.
- */
-type UserDocExtra = {
+/* =========================================================
+   Local Firestore-compatible extensions
+========================================================= */
+
+type FirestoreTimestampLike = Timestamp | FieldValue | Date | null | undefined;
+
+type FirestoreUserDoc = Omit<UserDoc, "createdAt" | "updatedAt"> & {
+    rdcId?: string | null;
+    avatarBase64?: string | null;
+    createdAt?: FirestoreTimestampLike;
+    updatedAt?: FirestoreTimestampLike;
+};
+
+export type CreateUserInput = Omit<UserDoc, "id" | "createdAt" | "updatedAt"> & {
     rdcId?: string | null;
     avatarBase64?: string | null;
 };
 
-/** Create input: allow extra fields even if UserDoc type doesn't declare them. */
-type CreateUserInput = Omit<UserDoc, "id" | "createdAt" | "updatedAt"> &
-    UserDocExtra & {
-    createdAt?: any;
-    updatedAt?: any;
-};
-
-/**
- * Update input:
- * DO NOT use Pick<UserDoc, "avatarBase64"> because avatarBase64 is not in UserDoc.
- * Define the shape explicitly (safe + future-proof).
- */
-type UpdateUserInput = Partial<{
+export type UpdateUserInput = Partial<{
     name: string;
     email: string;
     role: Role;
     rdcId: string | null;
     avatarBase64: string | null;
+    address: string;
+    location: { lat: number; lng: number } | null;
 }>;
 
-function stripUndefined<T extends Record<string, any>>(obj: T): T {
-    // ✅ Firestore does NOT allow undefined values
-    return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as T;
+/* =========================================================
+   Helpers
+========================================================= */
+
+function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
+    return Object.fromEntries(
+        Object.entries(obj).filter(([, value]) => value !== undefined)
+    ) as T;
 }
 
-/**
- * Remove any accidental `id` stored inside Firestore doc data
- * to prevent: "id is specified more than once"
- */
-function withDocId<T extends Record<string, any>>(docId: string, data: T) {
-    // If someone accidentally stored { id: "..." } inside doc, remove it
-    // then attach the real Firestore docId as id
-    const { id: _ignored, ...rest } = (data ?? {}) as any;
-    return { ...rest, id: docId } as any;
+function toUserDoc(snapshot: QueryDocumentSnapshot<DocumentData> | { id: string; data: () => DocumentData }): UserDoc {
+    const raw = (snapshot.data() ?? {}) as FirestoreUserDoc;
+    const { id: _ignored, ...rest } = raw as FirestoreUserDoc & { id?: string };
+
+    return {
+        ...(rest as UserDoc),
+        id: snapshot.id,
+    };
 }
 
+function toMillisSafe(value: unknown): number {
+    if (
+        value &&
+        typeof value === "object" &&
+        "toMillis" in value &&
+        typeof (value as { toMillis?: unknown }).toMillis === "function"
+    ) {
+        return (value as { toMillis: () => number }).toMillis();
+    }
+
+    if (value instanceof Date) return value.getTime();
+    return 0;
+}
+
+function normalizeText(value: string): string {
+    return value.trim().toLowerCase();
+}
+
+/* =========================================================
+   Core user document methods
+========================================================= */
+
 /**
- * Create (or merge) the user document in Firestore.
- * Doc id must be the same as Firebase Auth uid.
+ * Create or merge user doc in Firestore.
+ * Doc id should be same as Firebase Auth uid.
  */
-export async function createUserDoc(uid: string, data: CreateUserInput) {
+export async function createUserDoc(uid: string, data: CreateUserInput): Promise<UserDoc> {
     const cleanUid = String(uid ?? "").trim();
     if (!cleanUid) throw new Error("Invalid uid.");
 
     const ref = doc(db, USERS_COL, cleanUid);
 
     const payload = stripUndefined({
-        name: (data as any)?.name ?? "",
-        email: (data as any)?.email ?? "",
-        role: (data as any)?.role,
-        // keep optional fields consistent
-        rdcId: (data as any)?.rdcId ?? null,
-        avatarBase64: (data as any)?.avatarBase64 ?? null,
+        name: data.name ?? "",
+        email: data.email ?? "",
+        role: data.role,
+        rdcId: data.rdcId ?? null,
+        address: data.address ?? "",
+        location: data.location ?? null,
+        avatarBase64: data.avatarBase64 ?? null,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
     });
 
     await setDoc(ref, payload, { merge: true });
 
-    // Return a safe object (avoid duplicate id fields)
-    return withDocId(cleanUid, payload) as UserDoc;
+    return {
+        id: cleanUid,
+        name: data.name ?? "",
+        email: data.email ?? "",
+        role: data.role,
+        rdcId: data.rdcId ?? undefined,
+        address: data.address,
+        location: data.location,
+        createdAt: undefined,
+        updatedAt: undefined,
+    };
 }
 
 /**
- * Get a single user document by uid.
+ * Get a single user doc by uid.
  */
 export async function getUserDoc(uid: string): Promise<UserDoc | null> {
     const cleanUid = String(uid ?? "").trim();
@@ -101,36 +139,64 @@ export async function getUserDoc(uid: string): Promise<UserDoc | null> {
     const snap = await getDoc(doc(db, USERS_COL, cleanUid));
     if (!snap.exists()) return null;
 
-    return withDocId(snap.id, snap.data() as any) as UserDoc;
+    return toUserDoc(snap);
 }
 
 /**
- * List all users that match a given role.
- * ✅ Avoid Firestore composite index by NOT using orderBy() with where().
- * Sorting is done client-side.
+ * Get all users.
+ * Useful for admin panel.
+ */
+export async function getAllUsers(): Promise<UserDoc[]> {
+    const snaps = await getDocs(collection(db, USERS_COL));
+    const users = snaps.docs.map((d) => toUserDoc(d));
+
+    users.sort((a, b) => toMillisSafe(b.createdAt) - toMillisSafe(a.createdAt));
+    return users;
+}
+
+/**
+ * List users by role.
+ * Client-side sort avoids composite index requirements.
  */
 export async function listUsersByRole(role: Role): Promise<UserDoc[]> {
     const qRef = query(collection(db, USERS_COL), where("role", "==", role));
     const snaps = await getDocs(qRef);
 
-    const users = snaps.docs.map((d) => withDocId(d.id, d.data() as any) as UserDoc);
-
-    // ✅ Sort locally (newest first if createdAt exists)
-    users.sort((a: any, b: any) => {
-        const aMs = a?.createdAt?.toMillis?.() ?? 0;
-        const bMs = b?.createdAt?.toMillis?.() ?? 0;
-        return bMs - aMs;
-    });
+    const users = snaps.docs.map((d) => toUserDoc(d));
+    users.sort((a, b) => toMillisSafe(b.createdAt) - toMillisSafe(a.createdAt));
 
     return users;
 }
 
 /**
- * Update a user document by uid (Firestore profile only).
- * ✅ Automatically sets updatedAt.
- * ✅ Strips undefined to avoid Firestore errors.
+ * Search users in memory.
+ * This is easiest for admin pages.
  */
-export async function updateUserDoc(uid: string, patch: UpdateUserInput) {
+export async function searchUsers(term: string): Promise<UserDoc[]> {
+    const allUsers = await getAllUsers();
+    const q = normalizeText(term);
+
+    if (!q) return allUsers;
+
+    return allUsers.filter((user) => {
+        const name = normalizeText(user.name ?? "");
+        const email = normalizeText(user.email ?? "");
+        const role = normalizeText(user.role ?? "");
+        const rdcId = normalizeText(user.rdcId ?? "");
+
+        return (
+            name.includes(q) ||
+            email.includes(q) ||
+            role.includes(q) ||
+            rdcId.includes(q)
+        );
+    });
+}
+
+/**
+ * Update user profile doc only.
+ */
+export async function updateUserDoc(uid: string, patch: UpdateUserInput): Promise<void> {
     const cleanUid = String(uid ?? "").trim();
     if (!cleanUid) throw new Error("Invalid uid.");
 
@@ -138,53 +204,86 @@ export async function updateUserDoc(uid: string, patch: UpdateUserInput) {
 
     const payload = stripUndefined({
         ...patch,
-
-        // keep rdcId consistent (null instead of undefined)
         ...(patch.rdcId === undefined ? {} : { rdcId: patch.rdcId ?? null }),
-
-        // keep avatarBase64 consistent (null instead of undefined)
-        ...(patch.avatarBase64 === undefined ? {} : { avatarBase64: patch.avatarBase64 ?? null }),
-
+        ...(patch.location === undefined ? {} : { location: patch.location ?? null }),
+        ...(patch.address === undefined ? {} : { address: patch.address }),
+        ...(patch.avatarBase64 === undefined
+            ? {}
+            : { avatarBase64: patch.avatarBase64 ?? null }),
         updatedAt: serverTimestamp(),
     });
 
-    await updateDoc(ref, payload as any);
+    await updateDoc(ref, payload);
 }
 
 /**
- * Delete a user document by uid (Firestore profile only).
- * ⚠️ Does NOT delete Firebase Auth user.
+ * Delete Firestore user profile only.
+ * Does NOT delete Firebase Auth user.
  */
-export async function deleteUserDoc(uid: string) {
+export async function deleteUserDoc(uid: string): Promise<void> {
     const cleanUid = String(uid ?? "").trim();
     if (!cleanUid) return;
 
     await deleteDoc(doc(db, USERS_COL, cleanUid));
 }
 
-/* ------------------------------------------------------------------ */
-/* Avatar helpers (Firestore-only, no Storage)                         */
-/* ------------------------------------------------------------------ */
+/* =========================================================
+   Admin helpers
+========================================================= */
 
-export async function updateMyAvatar(uid: string, avatarBase64: string) {
+/**
+ * Admin alias for update.
+ */
+export async function updateUserByAdmin(
+    uid: string,
+    patch: UpdateUserInput
+): Promise<void> {
+    await updateUserDoc(uid, patch);
+}
+
+/**
+ * Admin alias for delete.
+ */
+export async function deleteUserByAdmin(uid: string): Promise<void> {
+    await deleteUserDoc(uid);
+}
+
+/**
+ * Admin can upsert user profile.
+ * Useful when managing system users from admin panel.
+ */
+export async function upsertUserByAdmin(
+    uid: string,
+    data: CreateUserInput
+): Promise<UserDoc> {
+    return createUserDoc(uid, data);
+}
+
+/* =========================================================
+   Avatar helpers (Firestore-only, no Storage)
+========================================================= */
+
+export async function updateMyAvatar(uid: string, avatarBase64: string): Promise<void> {
     await updateUserDoc(uid, { avatarBase64 });
 }
 
-export async function removeMyAvatar(uid: string) {
+export async function removeMyAvatar(uid: string): Promise<void> {
     await updateUserDoc(uid, { avatarBase64: null });
 }
 
-function normalizeAvatar64Output(raw: any): string {
+function normalizeAvatar64Output(raw: unknown): string {
     if (typeof raw === "string") return raw;
 
     if (raw && typeof raw === "object") {
+        const obj = raw as Record<string, unknown>;
+
         const pick =
-            (typeof raw.dataUrl === "string" && raw.dataUrl) ||
-            (typeof raw.dataURI === "string" && raw.dataURI) ||
-            (typeof raw.uri === "string" && raw.uri) ||
-            (typeof raw.url === "string" && raw.url) ||
-            (typeof raw.webp === "string" && raw.webp) ||
-            (typeof raw.base64 === "string" && raw.base64) ||
+            (typeof obj.dataUrl === "string" && obj.dataUrl) ||
+            (typeof obj.dataURI === "string" && obj.dataURI) ||
+            (typeof obj.uri === "string" && obj.uri) ||
+            (typeof obj.url === "string" && obj.url) ||
+            (typeof obj.webp === "string" && obj.webp) ||
+            (typeof obj.base64 === "string" && obj.base64) ||
             null;
 
         if (pick) return pick;
@@ -195,44 +294,57 @@ function normalizeAvatar64Output(raw: any): string {
 }
 
 /**
- * Convert an uploaded image file -> small WebP base64 using avatar64
+ * Convert uploaded image file -> small WebP/base64 using avatar64
  * then store in Firestore.
  *
- * ✅ Must be called from the browser (client component)
+ * Must be called from client/browser only.
  */
 export async function setMyAvatarFromFile(
     uid: string,
     file: File,
     opts?: { size?: number; quality?: number }
-) {
+): Promise<string> {
     if (!file.type.startsWith("image/")) {
         throw new Error("Please select an image file.");
     }
 
-    // Dynamic import so it never runs on the server
-    const Avatar64: any = await import("avatar64");
+    const Avatar64 = await import("avatar64");
 
-    const size = opts?.size ?? 192; // keep small to stay under Firestore 1MB doc limit
+    const avatar64Module = Avatar64 as Record<string, unknown>;
+
+    const size = opts?.size ?? 192;
     const quality = opts?.quality ?? 0.82;
 
-    let raw: any;
+    let raw: unknown;
 
-    if (typeof Avatar64.fileToWebpBase64 === "function") {
-        raw = await Avatar64.fileToWebpBase64(file, { size, quality });
-    } else if (typeof Avatar64.fileToBase64Webp === "function") {
-        raw = await Avatar64.fileToBase64Webp(file, { size, quality });
-    } else if (typeof Avatar64.toWebpBase64 === "function") {
-        raw = await Avatar64.toWebpBase64(file, { size, quality });
-    } else if (Avatar64.default && typeof Avatar64.default === "function") {
-        raw = await Avatar64.default(file, { size, quality });
+    if (typeof avatar64Module.fileToWebpBase64 === "function") {
+        raw = await (avatar64Module.fileToWebpBase64 as (
+            file: File,
+            opts?: { size?: number; quality?: number }
+        ) => Promise<unknown>)(file, { size, quality });
+    } else if (typeof avatar64Module.fileToBase64Webp === "function") {
+        raw = await (avatar64Module.fileToBase64Webp as (
+            file: File,
+            opts?: { size?: number; quality?: number }
+        ) => Promise<unknown>)(file, { size, quality });
+    } else if (typeof avatar64Module.toWebpBase64 === "function") {
+        raw = await (avatar64Module.toWebpBase64 as (
+            file: File,
+            opts?: { size?: number; quality?: number }
+        ) => Promise<unknown>)(file, { size, quality });
+    } else if (typeof avatar64Module.default === "function") {
+        raw = await (avatar64Module.default as (
+            file: File,
+            opts?: { size?: number; quality?: number }
+        ) => Promise<unknown>)(file, { size, quality });
     } else {
         throw new Error("avatar64 export not found. Check the library version/exports.");
     }
 
     const out = normalizeAvatar64Output(raw);
-
-    // Ensure we store a data URL (so <img src> works)
-    const dataUrl = out.startsWith("data:image/") ? out : `data:image/webp;base64,${out}`;
+    const dataUrl = out.startsWith("data:image/")
+        ? out
+        : `data:image/webp;base64,${out}`;
 
     await updateMyAvatar(uid, dataUrl);
     return dataUrl;

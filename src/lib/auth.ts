@@ -4,7 +4,7 @@ import { auth, db } from "@/lib/firebase";
 import { doc, getDoc } from "firebase/firestore";
 import type { Role, UserDoc } from "@/types";
 
-const VALID_ROLES: Role[] = ["customer", "rdc", "logistics", "ho"];
+const VALID_ROLES: Role[] = ["customer", "rdc", "logistics", "ho", "admin"];
 
 function isRole(v: unknown): v is Role {
     return VALID_ROLES.includes(v as Role);
@@ -12,11 +12,10 @@ function isRole(v: unknown): v is Role {
 
 /**
  * Returns the currently authenticated Firebase user.
- * ✅ SSR-safe: auth can be null on server/prerender.
+ * SSR-safe: auth can be null on server/prerender.
  * Throws an error if not authenticated.
  */
 export function requireAuth() {
-    // If called on server/prerender, auth is null (by design)
     if (!auth) {
         throw new Error("Auth is not available on server. Call requireAuth() in a client component only.");
     }
@@ -25,12 +24,13 @@ export function requireAuth() {
     if (!user) {
         throw new Error("Not authenticated");
     }
+
     return user;
 }
 
 /**
  * Fetch full user document from Firestore by uid.
- * ✅ Handles missing doc + missing/invalid role safely.
+ * Handles missing doc + missing/invalid role safely.
  */
 export async function getUserDoc(uid: string): Promise<UserDoc | null> {
     try {
@@ -40,7 +40,7 @@ export async function getUserDoc(uid: string): Promise<UserDoc | null> {
         if (!snap.exists()) return null;
 
         const data = snap.data() as Partial<UserDoc>;
-        const role = isRole(data.role) ? data.role : ("customer" as Role);
+        const role: Role = isRole(data.role) ? data.role : "customer";
 
         return {
             id: snap.id,
@@ -62,10 +62,35 @@ export async function getUserRole(uid: string): Promise<Role | null> {
 }
 
 /**
+ * Convenience role check helpers
+ */
+export function isAdmin(role: Role | null | undefined): boolean {
+    return role === "admin";
+}
+
+export function isHO(role: Role | null | undefined): boolean {
+    return role === "ho";
+}
+
+export function isRDC(role: Role | null | undefined): boolean {
+    return role === "rdc";
+}
+
+export function isLogistics(role: Role | null | undefined): boolean {
+    return role === "logistics";
+}
+
+export function isCustomer(role: Role | null | undefined): boolean {
+    return role === "customer";
+}
+
+/**
  * Returns dashboard path based on role.
  */
 export function redirectByRole(role: Role | null | undefined): string {
     switch (role) {
+        case "admin":
+            return "/admin";
         case "customer":
             return "/customer";
         case "rdc":

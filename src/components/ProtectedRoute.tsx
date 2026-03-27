@@ -36,6 +36,8 @@ function cx(...classes: Array<string | false | null | undefined>) {
 
 function roleLabel(r?: Role) {
     switch (r) {
+        case "admin":
+            return "Administrator";
         case "customer":
             return "Customer";
         case "rdc":
@@ -47,6 +49,11 @@ function roleLabel(r?: Role) {
         default:
             return "User";
     }
+}
+
+function getErrorMessage(error: unknown): string {
+    if (error instanceof Error && error.message) return error.message;
+    return "Unable to verify access.";
 }
 
 export default function ProtectedRoute({
@@ -67,6 +74,7 @@ export default function ProtectedRoute({
 
     // prevent setState after unmount / double fires
     const alive = React.useRef(true);
+
     React.useEffect(() => {
         alive.current = true;
         return () => {
@@ -75,7 +83,6 @@ export default function ProtectedRoute({
     }, []);
 
     React.useEffect(() => {
-        // reset UI state when route protection target changes
         setErrorMsg(null);
         setHint(null);
 
@@ -88,8 +95,8 @@ export default function ProtectedRoute({
             try {
                 if (!u) {
                     if (!alive.current) return;
+
                     setHint("Sign in required.");
-                    // preserve intended destination
                     const next = pathname ? `?next=${encodeURIComponent(pathname)}` : "";
                     router.replace(`/login${next}`);
                     return;
@@ -97,32 +104,34 @@ export default function ProtectedRoute({
 
                 const doc = await getUserDoc(u.uid);
 
-                // If user exists in Auth but not in Firestore, force to login/register again
+                // Auth user exists but Firestore profile missing
                 if (!doc?.role) {
                     if (!alive.current) return;
+
                     setHint("Profile not found. Please register again.");
                     router.replace("/login");
                     return;
                 }
 
-                // Check role permission if allowRoles provided
+                // Restrict access if allowRoles is provided
                 if (allowRoles && allowRoles.length > 0 && !allowRoles.includes(doc.role)) {
                     if (!alive.current) return;
 
                     setHint(
                         `You're signed in as ${roleLabel(doc.role)}. Redirecting to your dashboard…`
                     );
-
                     router.replace(redirectByRole(doc.role));
                     return;
                 }
 
                 if (!alive.current) return;
                 setUserDoc(doc);
-            } catch (e: any) {
+            } catch (error: unknown) {
                 if (!alive.current) return;
-                const msg = String(e?.message ?? "Unable to verify access.");
+
+                const msg = getErrorMessage(error);
                 setErrorMsg(msg);
+                setHint("Unable to verify your access right now.");
                 router.replace("/login");
             } finally {
                 if (!alive.current) return;
@@ -145,12 +154,10 @@ export default function ProtectedRoute({
                         "shadow-[0_22px_90px_-52px_rgba(0,0,0,0.85)]"
                     )}
                 >
-                    {/* glow */}
                     <div
                         aria-hidden
                         className="pointer-events-none absolute -inset-10 bg-gradient-to-br from-cyan-500/14 via-white/6 to-transparent opacity-90"
                     />
-                    {/* grid */}
                     <div
                         aria-hidden
                         className="pointer-events-none absolute inset-0 opacity-[0.06]"
@@ -181,7 +188,6 @@ export default function ProtectedRoute({
                             </div>
                         </div>
 
-                        {/* skeleton */}
                         <div className="mt-5 space-y-3">
                             <div className="h-5 w-2/3 rounded-lg bg-white/10" />
                             <div className="h-4 w-full rounded-lg bg-white/10" />
@@ -200,7 +206,6 @@ export default function ProtectedRoute({
 
     // If not authorized, the effect already redirected
     if (!userDoc) {
-        // premium fallback panel (rarely visible; redirect usually happens immediately)
         return (
             <div className="flex min-h-[60vh] items-center justify-center px-4">
                 <AnimatePresence>

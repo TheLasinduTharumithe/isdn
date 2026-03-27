@@ -29,12 +29,15 @@ import {
     X,
     IdCard,
     Info,
+    ShieldCheck,
 } from "lucide-react";
 
-const ROLES: Role[] = ["customer", "rdc", "logistics", "ho"];
+const ROLES: Role[] = ["admin", "customer", "rdc", "logistics", "ho"];
 
 function roleLabel(r: Role) {
     switch (r) {
+        case "admin":
+            return "Administrators";
         case "customer":
             return "Customers";
         case "rdc":
@@ -50,6 +53,8 @@ function roleLabel(r: Role) {
 
 function roleHint(r: Role) {
     switch (r) {
+        case "admin":
+            return "System administrators with full control.";
         case "customer":
             return "End customers who place orders.";
         case "rdc":
@@ -65,6 +70,8 @@ function roleHint(r: Role) {
 
 function roleIcon(r: Role) {
     switch (r) {
+        case "admin":
+            return ShieldCheck;
         case "customer":
             return UserCircle2;
         case "rdc":
@@ -87,18 +94,18 @@ function cx(...classes: Array<string | false | null | undefined>) {
     return classes.filter(Boolean).join(" ");
 }
 
-function clampStr(v: any) {
+function clampStr(v: unknown) {
     const s = String(v ?? "").trim();
     return s.length ? s : "";
 }
 
 function isRole(v: unknown): v is Role {
-    return v === "customer" || v === "rdc" || v === "logistics" || v === "ho";
+    return v === "admin" || v === "customer" || v === "rdc" || v === "logistics" || v === "ho";
 }
 
-/** ✅ Guarantees a valid Role key */
+/** Guarantees a valid Role key */
 function roleOfUser(u: UserDoc & { _roleKey?: Role }): Role {
-    const candidate = (u as any).role ?? u._roleKey;
+    const candidate = u.role ?? u._roleKey;
     return isRole(candidate) ? candidate : "customer";
 }
 
@@ -141,7 +148,7 @@ function PillButton({
     children: React.ReactNode;
     onClick?: () => void;
     disabled?: boolean;
-    icon?: any;
+    icon?: React.ElementType;
     className?: string;
 }) {
     return (
@@ -418,13 +425,15 @@ function LoadingSkeleton() {
 function RolePill({ r, count }: { r: Role; count: number }) {
     const Icon = roleIcon(r);
     const tone =
-        r === "ho"
-            ? "border-amber-300/20 bg-amber-500/10 text-amber-100"
-            : r === "logistics"
-                ? "border-cyan-300/20 bg-cyan-500/10 text-cyan-100"
-                : r === "rdc"
-                    ? "border-white/12 bg-white/5 text-white/85"
-                    : "border-emerald-300/20 bg-emerald-500/10 text-emerald-100";
+        r === "admin"
+            ? "border-fuchsia-300/20 bg-fuchsia-500/10 text-fuchsia-100"
+            : r === "ho"
+                ? "border-amber-300/20 bg-amber-500/10 text-amber-100"
+                : r === "logistics"
+                    ? "border-cyan-300/20 bg-cyan-500/10 text-cyan-100"
+                    : r === "rdc"
+                        ? "border-white/12 bg-white/5 text-white/85"
+                        : "border-emerald-300/20 bg-emerald-500/10 text-emerald-100";
 
     return (
         <span className={cx("inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold", tone)}>
@@ -567,6 +576,7 @@ export default function HoUsersPage() {
     const [error, setError] = React.useState<string | null>(null);
 
     const [groups, setGroups] = React.useState<Record<Role, UserDoc[]>>({
+        admin: [],
         customer: [],
         rdc: [],
         logistics: [],
@@ -607,21 +617,23 @@ export default function HoUsersPage() {
         try {
             const results = await Promise.all(ROLES.map((r) => listUsersByRole(r)));
             const next: Record<Role, UserDoc[]> = {
-                customer: results[0],
-                rdc: results[1],
-                logistics: results[2],
-                ho: results[3],
+                admin: results[0],
+                customer: results[1],
+                rdc: results[2],
+                logistics: results[3],
+                ho: results[4],
             };
             setGroups(next);
-        } catch (e: any) {
-            setError(e?.message ?? "Failed to load users.");
+        } catch (e: unknown) {
+            const message = e instanceof Error ? e.message : "Failed to load users.";
+            setError(message);
         } finally {
             setLoading(false);
         }
     }, []);
 
     React.useEffect(() => {
-        load();
+        void load();
     }, [load]);
 
     const totalUsers = React.useMemo(() => ROLES.reduce((sum, r) => sum + (groups[r]?.length ?? 0), 0), [groups]);
@@ -646,7 +658,13 @@ export default function HoUsersPage() {
     }, [allUsers, query, roleFilter]);
 
     const groupedFiltered = React.useMemo(() => {
-        const base: Record<Role, UserDoc[]> = { customer: [], rdc: [], logistics: [], ho: [] };
+        const base: Record<Role, UserDoc[]> = {
+            admin: [],
+            customer: [],
+            rdc: [],
+            logistics: [],
+            ho: [],
+        };
         for (const u of filteredUsers) base[roleOfUser(u)].push(u);
         return base;
     }, [filteredUsers]);
@@ -704,9 +722,10 @@ export default function HoUsersPage() {
             setToast({ tone: "success", title: "User updated", message: `${name} (${role}) saved successfully.` });
             closeEdit();
             await load();
-        } catch (e: any) {
-            setEditErr(e?.message ?? "Failed to update user.");
-            setToast({ tone: "error", title: "Update failed", message: e?.message ?? "Failed to update user." });
+        } catch (e: unknown) {
+            const message = e instanceof Error ? e.message : "Failed to update user.";
+            setEditErr(message);
+            setToast({ tone: "error", title: "Update failed", message });
         } finally {
             setBusyId(null);
         }
@@ -728,9 +747,10 @@ export default function HoUsersPage() {
             setToast({ tone: "success", title: "User profile deleted", message: `Deleted Firestore user doc: ${u.id}` });
             closeDelete();
             await load();
-        } catch (e: any) {
-            setDelErr(e?.message ?? "Failed to delete user.");
-            setToast({ tone: "error", title: "Delete failed", message: e?.message ?? "Failed to delete user." });
+        } catch (e: unknown) {
+            const message = e instanceof Error ? e.message : "Failed to delete user.";
+            setDelErr(message);
+            setToast({ tone: "error", title: "Delete failed", message });
         } finally {
             setBusyId(null);
         }
@@ -738,6 +758,7 @@ export default function HoUsersPage() {
 
     const counts = React.useMemo(
         () => ({
+            admin: groups.admin.length,
             customer: groups.customer.length,
             rdc: groups.rdc.length,
             logistics: groups.logistics.length,
@@ -781,8 +802,9 @@ export default function HoUsersPage() {
 
                             <div className="flex items-center gap-2">
                                 <Filter className="h-4 w-4 text-white/55" />
-                                <Select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value as any)}>
+                                <Select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value as Role | "all")}>
                                     <option value="all">All roles</option>
+                                    <option value="admin">Admin</option>
                                     <option value="customer">Customer</option>
                                     <option value="rdc">RDC</option>
                                     <option value="logistics">Logistics</option>
@@ -792,6 +814,7 @@ export default function HoUsersPage() {
                         </div>
 
                         <div className="mt-4 flex flex-wrap gap-2">
+                            <RolePill r="admin" count={counts.admin} />
                             <RolePill r="customer" count={counts.customer} />
                             <RolePill r="rdc" count={counts.rdc} />
                             <RolePill r="logistics" count={counts.logistics} />
@@ -884,6 +907,7 @@ export default function HoUsersPage() {
 
                     <Field label="Role" hint="Changing role affects dashboard access.">
                         <Select value={editRole} onChange={(e) => setEditRole(e.target.value as Role)}>
+                            <option value="admin">admin</option>
                             <option value="customer">customer</option>
                             <option value="rdc">rdc</option>
                             <option value="logistics">logistics</option>
@@ -891,7 +915,7 @@ export default function HoUsersPage() {
                         </Select>
                     </Field>
 
-                    <Field label="RDC ID" hint="Required for rdc/logistics. Optional for customer/ho.">
+                    <Field label="RDC ID" hint="Required for rdc/logistics. Optional for admin/customer/ho.">
                         <Input value={editRdcId} onChange={(e) => setEditRdcId(e.target.value)} placeholder="e.g. west" />
                     </Field>
                 </div>

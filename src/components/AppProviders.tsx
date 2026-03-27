@@ -4,7 +4,6 @@ import * as React from "react";
 import { Toaster } from "sonner";
 import { KBarProvider } from "kbar";
 
-import FancyCursor from "@/components/FancyCursor";
 
 type Props = { children: React.ReactNode };
 
@@ -68,7 +67,6 @@ export default function AppProviders({ children }: Props) {
 
             {/* Fancy cursor only on desktop pointers */}
             <div className="hidden [@media(pointer:fine)]:block">
-                <FancyCursor />
             </div>
 
             {children}

@@ -1,4 +1,3 @@
-// src/components/ProductCard.tsx
 "use client";
 
 import * as React from "react";
@@ -13,11 +12,15 @@ import {
     ArrowUpRight,
     Image as ImageIcon,
     Layers,
+    Pencil,
+    Trash2,
 } from "lucide-react";
 
 type Props = {
     product: Product;
     onAddToCart?: (product: Product) => void;
+    onEdit?: (product: Product) => void;
+    onDelete?: (product: Product) => void;
 };
 
 function cx(...classes: Array<string | false | null | undefined>) {
@@ -96,7 +99,12 @@ function toneClasses(tone: string) {
     }
 }
 
-export default function ProductCard({ product, onAddToCart }: Props) {
+export default function ProductCard({
+                                        product,
+                                        onAddToCart,
+                                        onEdit,
+                                        onDelete,
+                                    }: Props) {
     const reduceMotion = useReducedMotion();
     const tone = toneFromCategory(product.category);
     const t = toneClasses(tone);
@@ -116,6 +124,18 @@ export default function ProductCard({ product, onAddToCart }: Props) {
         }
     };
 
+    const handleEdit = () => {
+        if (!onEdit) return;
+        onEdit(product);
+    };
+
+    const handleDelete = () => {
+        if (!onDelete) return;
+        const ok = window.confirm(`Are you sure you want to delete "${product.name}"?`);
+        if (!ok) return;
+        onDelete(product);
+    };
+
     return (
         <motion.article
             initial={reduceMotion ? false : { opacity: 0, y: 10 }}
@@ -132,7 +152,6 @@ export default function ProductCard({ product, onAddToCart }: Props) {
                 "text-white"
             )}
         >
-            {/* Glow wash */}
             <div
                 aria-hidden
                 className={cx(
@@ -142,7 +161,6 @@ export default function ProductCard({ product, onAddToCart }: Props) {
                 )}
             />
 
-            {/* Subtle grid */}
             <div
                 aria-hidden
                 className="pointer-events-none absolute inset-0 opacity-[0.06]"
@@ -153,11 +171,9 @@ export default function ProductCard({ product, onAddToCart }: Props) {
                 }}
             />
 
-            {/* Top media */}
             <div className="relative">
                 <div className="relative aspect-[16/10] w-full overflow-hidden">
                     {hasImage && imgOk ? (
-                        // eslint-disable-next-line @next/next/no-img-element
                         <img
                             src={imageUrl}
                             alt={product.name}
@@ -171,40 +187,39 @@ export default function ProductCard({ product, onAddToCart }: Props) {
                     ) : (
                         <div className="flex h-full w-full items-center justify-center bg-black/25">
                             <div className="flex flex-col items-center gap-2">
-                <span
-                    className={cx(
-                        "inline-flex h-14 w-14 items-center justify-center rounded-2xl",
-                        "bg-white/10 ring-1 ring-white/15"
-                    )}
-                >
-                  {hasImage ? (
-                      <ImageIcon className="h-6 w-6 text-white/70" />
-                  ) : (
-                      <Layers className="h-6 w-6 text-white/70" />
-                  )}
-                </span>
+                                <span
+                                    className={cx(
+                                        "inline-flex h-14 w-14 items-center justify-center rounded-2xl",
+                                        "bg-white/10 ring-1 ring-white/15"
+                                    )}
+                                >
+                                    {hasImage ? (
+                                        <ImageIcon className="h-6 w-6 text-white/70" />
+                                    ) : (
+                                        <Layers className="h-6 w-6 text-white/70" />
+                                    )}
+                                </span>
                                 <span className="text-sm font-semibold text-white/85">
-                  {initials(product.name)}
-                </span>
+                                    {initials(product.name)}
+                                </span>
                                 <span className="text-xs text-white/55">
-                  {hasImage ? "Image unavailable" : "No image"}
-                </span>
+                                    {hasImage ? "Image unavailable" : "No image"}
+                                </span>
                             </div>
                         </div>
                     )}
 
-                    {/* top overlay chips */}
                     <div className="absolute left-4 right-4 top-4 flex items-start justify-between gap-3">
-            <span
-                className={cx(
-                    "inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-medium ring-1",
-                    t.badge
-                )}
-                title="SKU"
-            >
-              <Tag className="h-3.5 w-3.5" />
-              <span className="font-mono">{product.sku}</span>
-            </span>
+                        <span
+                            className={cx(
+                                "inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-medium ring-1",
+                                t.badge
+                            )}
+                            title="SKU"
+                        >
+                            <Tag className="h-3.5 w-3.5" />
+                            <span className="font-mono">{product.sku}</span>
+                        </span>
 
                         <span
                             className={cx(
@@ -212,13 +227,12 @@ export default function ProductCard({ product, onAddToCart }: Props) {
                                 "bg-black/30 text-white/90 ring-white/10"
                             )}
                         >
-              <span className={cx("text-sm font-bold tracking-tight", t.price)}>
-                {formatMoney(product.price)}
-              </span>
-            </span>
+                            <span className={cx("text-sm font-bold tracking-tight", t.price)}>
+                                {formatMoney(product.price)}
+                            </span>
+                        </span>
                     </div>
 
-                    {/* bottom fade */}
                     <div
                         aria-hidden
                         className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/45 to-transparent"
@@ -226,7 +240,6 @@ export default function ProductCard({ product, onAddToCart }: Props) {
                 </div>
             </div>
 
-            {/* Content */}
             <div className="relative flex flex-1 flex-col p-5">
                 <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
@@ -235,10 +248,10 @@ export default function ProductCard({ product, onAddToCart }: Props) {
                         </h3>
 
                         <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-white/60">
-              <span className="inline-flex items-center gap-1">
-                <Package className="h-3.5 w-3.5" />
-                Product
-              </span>
+                            <span className="inline-flex items-center gap-1">
+                                <Package className="h-3.5 w-3.5" />
+                                Product
+                            </span>
 
                             {product.category ? (
                                 <span
@@ -247,14 +260,14 @@ export default function ProductCard({ product, onAddToCart }: Props) {
                                         t.badge
                                     )}
                                 >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span className="capitalize">{product.category}</span>
-                </span>
+                                    <Sparkles className="h-3.5 w-3.5" />
+                                    <span className="capitalize">{product.category}</span>
+                                </span>
                             ) : (
                                 <span className="inline-flex items-center gap-1 rounded-full bg-white/5 px-2 py-0.5 ring-1 ring-white/10">
-                  <Sparkles className="h-3.5 w-3.5" />
-                  General
-                </span>
+                                    <Sparkles className="h-3.5 w-3.5" />
+                                    General
+                                </span>
                             )}
                         </div>
                     </div>
@@ -268,8 +281,8 @@ export default function ProductCard({ product, onAddToCart }: Props) {
                         )}
                         title="Details"
                     >
-            <ArrowUpRight className="h-4 w-4" />
-          </span>
+                        <ArrowUpRight className="h-4 w-4" />
+                    </span>
                 </div>
 
                 {product.description ? (
@@ -282,15 +295,14 @@ export default function ProductCard({ product, onAddToCart }: Props) {
                     </p>
                 )}
 
-                {/* Footer */}
                 <div className="mt-5 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2 text-xs text-white/55">
                         <BadgeCheck className="h-4 w-4 text-white/45" />
-                        <span className="truncate">
-              Premium card • iOS glass
-            </span>
+                        <span className="truncate">Premium card • iOS glass</span>
                     </div>
+                </div>
 
+                <div className="mt-4 flex flex-wrap gap-2">
                     {onAddToCart ? (
                         <motion.button
                             type="button"
@@ -306,6 +318,32 @@ export default function ProductCard({ product, onAddToCart }: Props) {
                         >
                             <ShoppingCart className="h-4 w-4" />
                             Add
+                        </motion.button>
+                    ) : null}
+
+                    {onEdit ? (
+                        <motion.button
+                            type="button"
+                            onClick={handleEdit}
+                            whileHover={reduceMotion ? undefined : { y: -1 }}
+                            whileTap={reduceMotion ? undefined : { scale: 0.99 }}
+                            className="inline-flex items-center justify-center gap-2 rounded-2xl border border-amber-400/20 bg-amber-500/10 px-4 py-2.5 text-sm font-semibold text-amber-100 transition hover:bg-amber-500/20"
+                        >
+                            <Pencil className="h-4 w-4" />
+                            Update
+                        </motion.button>
+                    ) : null}
+
+                    {onDelete ? (
+                        <motion.button
+                            type="button"
+                            onClick={handleDelete}
+                            whileHover={reduceMotion ? undefined : { y: -1 }}
+                            whileTap={reduceMotion ? undefined : { scale: 0.99 }}
+                            className="inline-flex items-center justify-center gap-2 rounded-2xl border border-red-400/20 bg-red-500/10 px-4 py-2.5 text-sm font-semibold text-red-100 transition hover:bg-red-500/20"
+                        >
+                            <Trash2 className="h-4 w-4" />
+                            Delete
                         </motion.button>
                     ) : null}
                 </div>

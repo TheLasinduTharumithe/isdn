@@ -1,73 +1,140 @@
 // src/types/index.ts
 
-export type Role = "customer" | "rdc" | "logistics" | "ho";
+export type Role = "customer" | "rdc" | "logistics" | "ho" | "admin";
 
-/** Firestore Timestamp (kept as any for assignment simplicity) */
-export type FBTimestamp = any;
+/**
+ * Firestore timestamp-compatible type
+ * kept flexible for app/runtime compatibility
+ */
+export type FBTimestamp =
+    | {
+    seconds?: number;
+    nanoseconds?: number;
+    toDate?: () => Date;
+    toMillis?: () => number;
+}
+    | Date
+    | null
+    | undefined;
 
 /** Shared payment method type */
 export type PayMethod = "CARD" | "CASH" | "BANK_TRANSFER";
 
 /* =========================
+   COMMON
+========================= */
+
+export interface LatLng {
+    lat: number;
+    lng: number;
+}
+
+export interface BaseDoc {
+    id?: string;
+    createdAt?: FBTimestamp;
+    updatedAt?: FBTimestamp;
+}
+
+/**
+ * Shared image URL type.
+ * Supports avatar64 base64 data URL or normal http(s) URL.
+ * Example: data:image/webp;base64,...
+ */
+export type ImageUrl = string;
+
+/* =========================
    USER
 ========================= */
 
-export interface UserDoc {
-    id?: string; // uid (same as doc id)
+export interface UserDoc extends BaseDoc {
+    /** uid (same as doc id after read) */
+    id?: string;
     name: string;
     email: string;
     role: Role;
 
-    /** Assigned RDC for rdc/logistics users (optional for customer/ho) */
+    /**
+     * Assigned RDC for rdc/logistics users.
+     * Usually not needed for customer / ho / admin.
+     */
     rdcId?: string;
 
     /** Optional saved delivery address */
     address?: string;
-    location?: {
-        lat: number;
-        lng: number;
-    };
+    location?: LatLng;
 
-    createdAt?: FBTimestamp;
-    updatedAt?: FBTimestamp;
+    /** Optional avatar/profile image */
+    avatarUrl?: ImageUrl;
 }
 
 /* =========================
    RDC
 ========================= */
 
-export interface Rdc {
-    id: string; // doc id (required once read from Firestore)
-    name: string; // e.g., "West RDC"
-    province?: string; // e.g., "Western"
-    districts?: string[]; // optional cluster list
+export interface Rdc extends BaseDoc {
+    /** doc id (required once read from Firestore) */
+    id: string;
 
-    location: {
-        lat: number;
-        lng: number;
-    };
+    /** e.g., "West RDC" */
+    name: string;
 
-    createdAt?: FBTimestamp;
-    updatedAt?: FBTimestamp;
+    /** e.g., "Western" */
+    province?: string;
+
+    /** optional cluster list */
+    districts?: string[];
+
+    location: LatLng;
 }
 
 /* =========================
    PRODUCT
 ========================= */
 
-export interface Product {
-    id: string; // doc id
+export interface Product extends BaseDoc {
+    /** doc id (required once read from Firestore) */
+    id: string;
     name: string;
     sku: string;
-    category?: string; // packaged foods, beverages, etc.
-    price: number; // unit price
+
+    /** packaged foods, beverages, etc. */
+    category?: string;
+
+    /** unit price */
+    price: number;
+
+    /** current active state */
     active: boolean;
 
-    imageUrl?: string;
-    description?: string;
+    /** optional stock for UI/local use */
+    stock?: number;
 
-    createdAt?: FBTimestamp;
-    updatedAt?: FBTimestamp;
+    /** avatar64 base64 data URL or normal image URL */
+    imageUrl?: ImageUrl;
+
+    description?: string;
+}
+
+export interface CreateProductInput {
+    name: string;
+    sku: string;
+    category?: string;
+    price: number;
+    active?: boolean;
+    stock?: number;
+    imageUrl?: ImageUrl;
+    description?: string;
+}
+
+export interface UpdateProductInput {
+    name?: string;
+    sku?: string;
+    category?: string;
+    price?: number;
+    active?: boolean;
+    stock?: number;
+    imageUrl?: ImageUrl;
+    description?: string;
 }
 
 /* =========================
@@ -79,7 +146,13 @@ export interface OrderItem {
     name: string;
     unitPrice: number;
     qty: number;
+
     sku?: string;
+    category?: string;
+    description?: string;
+
+    /** snapshot image used in order history / invoice */
+    imageUrl?: ImageUrl;
 }
 
 export type OrderStatus =
@@ -90,14 +163,14 @@ export type OrderStatus =
     | "DELIVERED"
     | "CANCELLED";
 
-export interface Order {
-    id: string; // doc id
+export interface Order extends BaseDoc {
+    /** doc id */
+    id: string;
     customerId: string;
     rdcId: string;
 
     items: OrderItem[];
     total: number;
-
     status: OrderStatus;
 
     /** Estimated delivery date/time (optional) */
@@ -105,13 +178,16 @@ export interface Order {
 
     /** Optional delivery address/geo for tracking */
     deliveryAddress?: string;
-    deliveryLocation?: {
-        lat: number;
-        lng: number;
-    };
+    deliveryLocation?: LatLng;
 
-    createdAt?: FBTimestamp;
-    updatedAt?: FBTimestamp;
+    /** Optional assigned logistics user */
+    logisticsId?: string;
+
+    /** Optional customer display name for admin/search UI */
+    customerName?: string;
+
+    /** Optional assigned driver/display name */
+    assignedDriverName?: string;
 }
 
 /* =========================
@@ -123,22 +199,30 @@ export interface CartItem {
     name: string;
     unitPrice: number;
     qty: number;
+
     sku?: string;
-    imageUrl?: string;
     category?: string;
+    description?: string;
+
+    /** avatar64 base64 data URL or normal image URL */
+    imageUrl?: ImageUrl;
+}
+
+export interface CartState {
+    items: CartItem[];
+    updatedAt?: number;
 }
 
 /* =========================
    INVENTORY
 ========================= */
 
-export interface InventoryItem {
-    id: string; // typically `${rdcId}_${productId}`
+export interface InventoryItem extends BaseDoc {
+    /** typically `${rdcId}_${productId}` */
+    id: string;
     rdcId: string;
     productId: string;
     qty: number;
-
-    updatedAt?: FBTimestamp;
 }
 
 /* =========================
@@ -152,8 +236,9 @@ export type DeliveryStatus =
     | "DELIVERED"
     | "FAILED";
 
-export interface Delivery {
-    id: string; // doc id
+export interface Delivery extends BaseDoc {
+    /** doc id */
+    id: string;
     orderId: string;
     rdcId: string;
 
@@ -163,19 +248,13 @@ export interface Delivery {
     status: DeliveryStatus;
 
     /** Live driver position */
-    currentLocation?: {
-        lat: number;
-        lng: number;
-    };
+    currentLocation?: LatLng;
 
     /** Optional route polyline points */
-    route?: Array<{ lat: number; lng: number }>;
+    route?: LatLng[];
 
     startedAt?: FBTimestamp;
     deliveredAt?: FBTimestamp;
-
-    createdAt?: FBTimestamp;
-    updatedAt?: FBTimestamp;
 }
 
 /* =========================
@@ -184,17 +263,15 @@ export interface Delivery {
 
 export type PaymentStatus = "PENDING" | "PAID" | "FAILED";
 
-export interface Payment {
-    id: string; // doc id
+export interface Payment extends BaseDoc {
+    /** doc id */
+    id: string;
     orderId: string;
     customerId: string;
 
     amount: number;
     method: PayMethod;
-
     status: PaymentStatus;
 
-    createdAt?: FBTimestamp;
     paidAt?: FBTimestamp;
-    updatedAt?: FBTimestamp;
 }
